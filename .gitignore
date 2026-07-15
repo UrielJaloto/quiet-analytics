@@ -1,0 +1,8 @@
+*.exe
+*.test
+*.out
+/cover/
+/bin/
+.env
+go.work
+go.work.sum
