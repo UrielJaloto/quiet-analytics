@@ -36,9 +36,12 @@ func truncateBytes(text string, limit int) string {
 	if len(text) <= limit {
 		return text
 	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
+	cut := 0
+	for index := range text {
+		if index > limit {
+			break
+		}
+		cut = index
 	}
 	return text[:cut]
 }

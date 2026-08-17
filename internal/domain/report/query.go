@@ -30,12 +30,12 @@ func ParsePage(limit, number string) (Pagination, error) {
 	return Pagination{Limit: parsedLimit, Number: parsedNumber}, nil
 }
 
-func parseBounded(value string, fallback, max int) (int, error) {
+func parseBounded(value string, fallback, upper int) (int, error) {
 	if value == "" {
 		return fallback, nil
 	}
 	parsed, err := strconv.Atoi(value)
-	if err != nil || parsed < 1 || parsed > max {
+	if err != nil || parsed < 1 || parsed > upper {
 		return 0, ErrInvalidPagination
 	}
 	return parsed, nil
