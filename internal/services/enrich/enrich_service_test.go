@@ -10,28 +10,19 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/event"
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/session"
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/traffic"
-	"github.com/UrielJaloto/quiet-analytics/internal/domain/visitor"
 )
 
 func at(hour, minute, second int) time.Time {
 	return time.Date(2026, 11, 3, hour, minute, second, 0, time.UTC)
 }
 
-func pageview(v visitor.Hash, path traffic.Pathname, ts time.Time) event.Event {
-	return event.Event{SiteID: "S", Visitor: v, Name: event.Pageview, Pathname: path, Timestamp: ts}
-}
-
 var (
-	e1 = func() event.Event {
-		e := pageview("v1", "/", at(10, 0, 0))
-		e.Referrer = "news.ycombinator.com"
-		return e
-	}()
-	e2 = pageview("v1", "/pricing", at(10, 10, 0))
-	e3 = pageview("v1", "/docs", at(10, 40, 0))
-	e4 = func() event.Event { e := pageview("v1", "/blog", at(11, 10, 1)); e.UTM.Source = "news"; return e }()
-	e5 = pageview("v2", "/", at(10, 5, 0))
-	e0 = pageview("v1", "/late", at(9, 59, 0))
+	e1 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/", Referrer: "news.ycombinator.com", Timestamp: at(10, 0, 0)}
+	e2 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/pricing", Timestamp: at(10, 10, 0)}
+	e3 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/docs", Timestamp: at(10, 40, 0)}
+	e4 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/blog", UTM: traffic.UTM{Source: "news"}, Timestamp: at(11, 10, 1)}
+	e5 = event.Event{SiteID: "S", Visitor: "v2", Name: event.Pageview, Pathname: "/", Timestamp: at(10, 5, 0)}
+	e0 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/late", Timestamp: at(9, 59, 0)}
 )
 
 type fixture struct {
