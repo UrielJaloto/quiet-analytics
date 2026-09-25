@@ -49,6 +49,27 @@ type RealtimeRequest struct {
 	Domain    string
 }
 
+type Point struct {
+	Start     time.Time
+	Visitors  int64
+	Pageviews int64
+}
+
+type BreakdownRequest struct {
+	Scope    Scope
+	Property string
+	Limit    string
+	Page     string
+}
+
+type BreakdownRow struct {
+	Value         string
+	Visitors      int64
+	Pageviews     int64
+	BounceRate    int64
+	HasBounceRate bool
+}
+
 type ReportService struct {
 	sites SiteAuthorizer
 	stats StatsReader
@@ -92,6 +113,47 @@ func (s *ReportService) Realtime(ctx context.Context, in RealtimeRequest) (int64
 	return visitors, nil
 }
 
+func (s *ReportService) Timeseries(ctx context.Context, scope Scope) ([]Point, error) {
+	query, err := s.prepare(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	buckets, err := s.stats.Timeseries(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("read timeseries: %w", err)
+	}
+	filled := report.FillBuckets(query.Period, buckets)
+	points := make([]Point, 0, len(filled))
+	for _, bucket := range filled {
+		points = append(points, Point{Start: bucket.Start, Visitors: bucket.Visitors, Pageviews: bucket.Pageviews})
+	}
+	return points, nil
+}
+
+func (s *ReportService) Breakdown(ctx context.Context, in BreakdownRequest) ([]BreakdownRow, error) {
+	dimension, err := report.ParseDimension(in.Property)
+	if err != nil {
+		return nil, err
+	}
+	pagination, err := report.ParsePage(in.Limit, in.Page)
+	if err != nil {
+		return nil, err
+	}
+	query, err := s.prepare(ctx, in.Scope)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.stats.Breakdown(ctx, query, dimension, pagination)
+	if err != nil {
+		return nil, fmt.Errorf("read breakdown: %w", err)
+	}
+	results := make([]BreakdownRow, 0, len(rows))
+	for _, row := range rows {
+		results = append(results, toBreakdownRow(row, dimension))
+	}
+	return results, nil
+}
+
 func (s *ReportService) prepare(ctx context.Context, scope Scope) (report.Query, error) {
 	authorized, err := s.authorize(ctx, scope.Principal, scope.Domain)
 	if err != nil {
@@ -121,6 +183,15 @@ func (s *ReportService) authorize(ctx context.Context, principal site.Principal,
 		return site.Site{}, fmt.Errorf("authorize: %w", err)
 	}
 	return authorized, nil
+}
+
+func toBreakdownRow(row report.Row, dimension report.Dimension) BreakdownRow {
+	result := BreakdownRow{Value: row.Value, Visitors: row.Totals.Visitors, Pageviews: row.Totals.Pageviews}
+	if dimension.HasBounceRate() {
+		result.BounceRate = row.Totals.BounceRate()
+		result.HasBounceRate = true
+	}
+	return result
 }
 
 func compareTotals(metrics []report.Metric, current, previous report.Totals) []MetricResult {

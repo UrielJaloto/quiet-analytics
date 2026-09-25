@@ -234,3 +234,167 @@ func realtime(service *ReportService) error {
 	_, err := service.Realtime(context.Background(), RealtimeRequest{Principal: readerU1, Domain: "example.com"})
 	return err
 }
+
+func TestTimeseries_Day_FillsTwentyFourHours(t *testing.T) {
+	fixture := newFixture()
+	midnight := localDate(2026, 11, 3)
+	fixture.stats.buckets = []report.Bucket{
+		{Start: midnight.Add(10 * time.Hour), Visitors: 3, Pageviews: 5},
+		{Start: midnight.Add(13 * time.Hour), Visitors: 1, Pageviews: 1},
+	}
+
+	got, err := fixture.service.Timeseries(context.Background(), scope("day"))
+
+	if err != nil || len(got) != 24 {
+		t.Fatalf("Timeseries = %d points, %v; want 24", len(got), err)
+	}
+	counts := map[int][2]int64{10: {3, 5}, 13: {1, 1}}
+	for hour, point := range got {
+		want := Point{Start: midnight.Add(time.Duration(hour) * time.Hour), Visitors: counts[hour][0], Pageviews: counts[hour][1]}
+		if !point.Start.Equal(want.Start) || point.Visitors != want.Visitors || point.Pageviews != want.Pageviews {
+			t.Errorf("point %d = %+v, want %+v", hour, point, want)
+		}
+	}
+}
+
+func TestTimeseries_30d_ThirtyDays(t *testing.T) {
+	fixture := newFixture()
+
+	got, err := fixture.service.Timeseries(context.Background(), scope("30d"))
+
+	if err != nil || len(got) != 30 {
+		t.Fatalf("Timeseries = %d points, %v; want 30", len(got), err)
+	}
+	first := localDate(2026, 10, 5)
+	for day, point := range got {
+		want := first.AddDate(0, 0, day)
+		if !point.Start.Equal(want) || point.Visitors != 0 || point.Pageviews != 0 {
+			t.Errorf("point %d = %+v, want zero at %s", day, point, want)
+		}
+	}
+}
+
+func TestTimeseries_InvalidPeriod_ReturnsErr(t *testing.T) {
+	fixture := newFixture()
+
+	got, err := fixture.service.Timeseries(context.Background(), scope("custom"))
+
+	if !errors.Is(err, report.ErrInvalidPeriod) || got != nil || len(fixture.stats.queries) != 0 {
+		t.Errorf("Timeseries = %v, %v, reads %d; want nil, ErrInvalidPeriod, 0", got, err, len(fixture.stats.queries))
+	}
+}
+
+func TestTimeseries_ReaderFails_WrapsError(t *testing.T) {
+	fixture := newFixture()
+	cause := errors.New("x")
+	fixture.stats.timeseriesErr = cause
+
+	_, err := fixture.service.Timeseries(context.Background(), scope("day"))
+
+	if !errors.Is(err, cause) || err.Error() != "read timeseries: x" {
+		t.Errorf("Timeseries = %v, want read timeseries: x", err)
+	}
+}
+
+func breakdown(property, limit, page string) BreakdownRequest {
+	return BreakdownRequest{Scope: scope("7d"), Property: property, Limit: limit, Page: page}
+}
+
+func TestBreakdown_Source_HasBounceRate(t *testing.T) {
+	fixture := newFixture()
+	fixture.stats.rows = []report.Row{{Value: "Google", Totals: report.Totals{Visitors: 10, Pageviews: 30, Visits: 8, Bounces: 2}}}
+
+	got, err := fixture.service.Breakdown(context.Background(), breakdown("source", "", ""))
+
+	want := []BreakdownRow{{Value: "Google", Visitors: 10, Pageviews: 30, BounceRate: 25, HasBounceRate: true}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Breakdown = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestBreakdown_Page_NoBounceRate(t *testing.T) {
+	fixture := newFixture()
+	fixture.stats.rows = []report.Row{{Value: "/blog", Totals: report.Totals{Visitors: 5, Pageviews: 9, Visits: 4, Bounces: 4}}}
+
+	got, err := fixture.service.Breakdown(context.Background(), breakdown("page", "", ""))
+
+	want := []BreakdownRow{{Value: "/blog", Visitors: 5, Pageviews: 9}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Breakdown = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestBreakdown_PassesDimensionAndPage(t *testing.T) {
+	fixture := newFixture()
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("country", "25", "3"))
+
+	want := []breakdownCall{{dimension: report.Country, pagination: report.Pagination{Limit: 25, Number: 3}}}
+	if err != nil || !slices.Equal(fixture.stats.breakdowns, want) {
+		t.Errorf("Breakdown = %v, reader got %+v; want %+v", err, fixture.stats.breakdowns, want)
+	}
+}
+
+func TestBreakdown_Defaults(t *testing.T) {
+	fixture := newFixture()
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("page", "", ""))
+
+	want := []breakdownCall{{dimension: report.Page, pagination: report.Pagination{Limit: 10, Number: 1}}}
+	if err != nil || !slices.Equal(fixture.stats.breakdowns, want) {
+		t.Errorf("Breakdown = %v, reader got %+v; want %+v", err, fixture.stats.breakdowns, want)
+	}
+}
+
+func TestBreakdown_InvalidProperty_ReturnsErr(t *testing.T) {
+	fixture := newFixture()
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("city", "", ""))
+
+	if !errors.Is(err, report.ErrInvalidProperty) || len(fixture.sites.got) != 0 {
+		t.Errorf("Breakdown = %v, authorized %d; want ErrInvalidProperty, 0", err, len(fixture.sites.got))
+	}
+}
+
+func TestBreakdown_InvalidPage_ReturnsErr(t *testing.T) {
+	fixture := newFixture()
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("page", "101", ""))
+
+	if !errors.Is(err, report.ErrInvalidPagination) || len(fixture.sites.got) != 0 {
+		t.Errorf("Breakdown = %v, authorized %d; want ErrInvalidPagination, 0", err, len(fixture.sites.got))
+	}
+}
+
+func TestBreakdown_NotAuthorized_ReturnsSiteNotFound(t *testing.T) {
+	fixture := newFixture()
+	fixture.sites.err = site.ErrSiteNotFound
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("page", "", ""))
+
+	if err != site.ErrSiteNotFound || len(fixture.stats.breakdowns) != 0 {
+		t.Errorf("Breakdown = %v, reads %d; want ErrSiteNotFound, 0", err, len(fixture.stats.breakdowns))
+	}
+}
+
+func TestBreakdown_Empty_ReturnsEmptySlice(t *testing.T) {
+	fixture := newFixture()
+
+	got, err := fixture.service.Breakdown(context.Background(), breakdown("page", "", ""))
+
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("Breakdown = %#v, %v; want empty non-nil slice", got, err)
+	}
+}
+
+func TestBreakdown_ReaderFails_WrapsError(t *testing.T) {
+	fixture := newFixture()
+	cause := errors.New("x")
+	fixture.stats.breakdownErr = cause
+
+	_, err := fixture.service.Breakdown(context.Background(), breakdown("page", "", ""))
+
+	if !errors.Is(err, cause) || err.Error() != "read breakdown: x" {
+		t.Errorf("Breakdown = %v, want read breakdown: x", err)
+	}
+}
