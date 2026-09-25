@@ -10,7 +10,7 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/token"
 )
 
-const dummyHash = ""
+const dummyHash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$v0b1Qkhr1Wg4Y7xPEkv+V2Q9KwYw1/LVwKHe2rWQSpY"
 
 type UserFinder interface {
 	FindByEmail(ctx context.Context, e account.Email) (account.User, error)

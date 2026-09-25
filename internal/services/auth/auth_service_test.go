@@ -98,7 +98,7 @@ func TestSignIn_UnknownUser_VerifiesDummyAndReturnsInvalidCredentials(t *testing
 			if !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("SignIn error = %v, want ErrInvalidCredentials", err)
 			}
-			if len(fixture.hasher.calls) != 1 || fixture.hasher.calls[0] != (matchCall{encoded: "", plain: password}) {
+			if len(fixture.hasher.calls) != 1 || fixture.hasher.calls[0] != (matchCall{encoded: dummyHash, plain: password}) {
 				t.Errorf("hasher calls = %+v, want one dummy verification", fixture.hasher.calls)
 			}
 		})
