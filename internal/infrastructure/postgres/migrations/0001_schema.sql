@@ -1,0 +1,14 @@
+CREATE TABLE users (id uuid PRIMARY KEY DEFAULT uuidv7(), email text NOT NULL UNIQUE, password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE user_sessions (token_hash bytea PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, csrf text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE INDEX user_sessions_user ON user_sessions (user_id);
+CREATE TABLE reset_tokens (token_hash bytea PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, expires_at timestamptz NOT NULL, used_at timestamptz);
+CREATE TABLE teams (id uuid PRIMARY KEY DEFAULT uuidv7(), name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE memberships (team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, role text NOT NULL CHECK (role IN ('admin','viewer')), PRIMARY KEY (team_id, user_id));
+CREATE INDEX memberships_user ON memberships (user_id);
+CREATE TABLE invitations (id uuid PRIMARY KEY DEFAULT uuidv7(), team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE, email text NOT NULL, role text NOT NULL CHECK (role IN ('admin','viewer')), token_hash bytea NOT NULL UNIQUE, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX invitations_team_email ON invitations (team_id, email);
+CREATE TABLE sites (id uuid PRIMARY KEY DEFAULT uuidv7(), team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE, domain text NOT NULL UNIQUE, timezone text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX sites_team ON sites (team_id);
+CREATE TABLE api_keys (id uuid PRIMARY KEY DEFAULT uuidv7(), team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE, name text NOT NULL, prefix text NOT NULL, token_hash bytea NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz, revoked_at timestamptz);
+CREATE INDEX api_keys_team ON api_keys (team_id) WHERE revoked_at IS NULL;
+CREATE TABLE salts (day date PRIMARY KEY, value bytea NOT NULL CHECK (length(value) = 32));
