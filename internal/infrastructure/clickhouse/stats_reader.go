@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"go.opentelemetry.io/otel/trace"
@@ -76,4 +77,76 @@ func where(query report.Query) (string, []any) {
 		arguments = append(arguments, filter.Value)
 	}
 	return clause.String(), arguments
+}
+
+const (
+	timeseriesSQL = "SELECT %s AS bucket, uniqExact(visitor_hash) AS visitors, countIf(name = 'pageview') AS pageviews FROM events FINAL WHERE %s GROUP BY bucket ORDER BY bucket"
+	breakdownSQL  = "SELECT value, uniqExact(v) AS visitors, sum(pv) AS pageviews, count() AS visits, sum(n - pv) AS events, countIf(pv = 1) AS bounces, sum(dateDiff('millisecond', f, l)) AS duration\n" +
+		"FROM (SELECT session_id, %s AS value, any(visitor_hash) AS v, countIf(name = 'pageview') AS pv, count() AS n, min(timestamp) AS f, max(timestamp) AS l\n" +
+		"      FROM events FINAL WHERE %s GROUP BY session_id, value)\n" +
+		"GROUP BY value ORDER BY visitors DESC, value ASC LIMIT ? OFFSET ?"
+	customEventsClause = " AND name != 'pageview'"
+)
+
+var bucketExpressions = map[report.Interval]string{
+	report.Hour:        "toStartOfHour(timestamp, ?)",
+	report.IntervalDay: "toStartOfDay(timestamp, ?)",
+}
+
+type bucketRow struct {
+	Start     time.Time `ch:"bucket"`
+	Visitors  uint64    `ch:"visitors"`
+	Pageviews uint64    `ch:"pageviews"`
+}
+
+type breakdownRow struct {
+	Value     string `ch:"value"`
+	Visitors  uint64 `ch:"visitors"`
+	Pageviews uint64 `ch:"pageviews"`
+	Visits    uint64 `ch:"visits"`
+	Events    int64  `ch:"events"`
+	Bounces   uint64 `ch:"bounces"`
+	Duration  int64  `ch:"duration"`
+}
+
+func (r *StatsReader) Timeseries(ctx context.Context, q report.Query) ([]report.Bucket, error) {
+	ctx, span := r.tracer.Start(ctx, "clickhouse.stats.timeseries")
+	defer span.End()
+	clause, arguments := where(q)
+	query := fmt.Sprintf(timeseriesSQL, bucketExpressions[q.Period.Interval()], clause)
+	var rows []bucketRow
+	if err := r.connection.Select(ctx, &rows, query, append([]any{q.Timezone.Name()}, arguments...)...); err != nil {
+		return nil, fmt.Errorf("read timeseries: %w", err)
+	}
+	buckets := make([]report.Bucket, 0, len(rows))
+	for _, row := range rows {
+		buckets = append(buckets, report.Bucket{Start: row.Start.In(q.Timezone.Location()), Visitors: int64(row.Visitors), Pageviews: int64(row.Pageviews)})
+	}
+	return buckets, nil
+}
+
+func (r *StatsReader) Breakdown(ctx context.Context, q report.Query, dimension report.Dimension, pagination report.Pagination) ([]report.Row, error) {
+	ctx, span := r.tracer.Start(ctx, "clickhouse.stats.breakdown")
+	defer span.End()
+	clause, arguments := where(q)
+	if dimension == report.EventDimension {
+		clause += customEventsClause
+	}
+	var rows []breakdownRow
+	query := fmt.Sprintf(breakdownSQL, dimensionColumns[dimension], clause)
+	if err := r.connection.Select(ctx, &rows, query, append(arguments, pagination.Limit, pagination.Offset())...); err != nil {
+		return nil, fmt.Errorf("read breakdown: %w", err)
+	}
+	return breakdownRows(rows), nil
+}
+
+func breakdownRows(rows []breakdownRow) []report.Row {
+	converted := make([]report.Row, 0, len(rows))
+	for _, row := range rows {
+		converted = append(converted, report.Row{Value: row.Value, Totals: report.Totals{
+			Visitors: int64(row.Visitors), Pageviews: int64(row.Pageviews), Visits: int64(row.Visits),
+			Events: row.Events, Bounces: int64(row.Bounces), DurationMilliseconds: row.Duration,
+		}})
+	}
+	return converted
 }
