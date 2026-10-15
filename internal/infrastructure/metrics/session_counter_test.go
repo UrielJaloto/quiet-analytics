@@ -35,12 +35,16 @@ func (m mapStore) Len() int {
 func TestSessionCounter_NewAndExisting(t *testing.T) {
 	counter := NewSessionCounter(mapStore{}, prometheus.NewRegistry())
 
-	counter.Put("k1", session.Session{ID: "s1"})
-	counter.Put("k1", session.Session{ID: "s1"})
-	counter.Put("k1", session.Session{ID: "s2"})
+	puts := []struct {
+		id   string
+		want float64
+	}{{"s1", 1}, {"s1", 1}, {"s2", 2}}
+	for index, put := range puts {
+		counter.Put("k1", session.Session{ID: put.id})
 
-	if got := testutil.ToFloat64(counter.started); got != 2 {
-		t.Errorf("started = %v, want 2", got)
+		if got := testutil.ToFloat64(counter.started); got != put.want {
+			t.Errorf("after put %d started = %v, want %v", index+1, got, put.want)
+		}
 	}
 }
 

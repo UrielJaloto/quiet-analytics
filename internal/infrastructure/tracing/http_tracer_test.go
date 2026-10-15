@@ -35,14 +35,17 @@ func TestHTTPTracer_SpanNameAndStatus(t *testing.T) {
 	}
 }
 
-func TestHTTPTracer_SuccessKeepsStatusUnset(t *testing.T) {
-	provider, exporter := recordingProvider()
+func TestHTTPTracer_StatusBoundary(t *testing.T) {
+	cases := map[int]codes.Code{499: codes.Unset, 500: codes.Error}
+	for status, want := range cases {
+		provider, exporter := recordingProvider()
 
-	_, finish := NewHTTPTracer(provider).Start(httptest.NewRequest("GET", "/", nil), "/")
-	finish(200)
+		_, finish := NewHTTPTracer(provider).Start(httptest.NewRequest("GET", "/", nil), "/")
+		finish(status)
 
-	if spans := exporter.GetSpans(); spans[0].Status.Code != codes.Unset {
-		t.Errorf("status = %v, want unset", spans[0].Status.Code)
+		if got := exporter.GetSpans()[0].Status.Code; got != want {
+			t.Errorf("status %d span code = %v, want %v", status, got, want)
+		}
 	}
 }
 
