@@ -1,0 +1,13 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Create an account</h1>
+{{with .Data.Error}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/signup" class="stacked">
+<label>Email<input type="email" name="email" value="{{.Data.Email}}" required></label>
+<label>Password<input type="password" name="password" minlength="10" maxlength="128" required></label>
+{{with .Data.Invitation}}<input type="hidden" name="invitation" value="{{.}}">{{end}}
+<button type="submit">Sign up</button>
+</form>
+<p>Already registered? <a href="/login">Sign in</a></p>
+</main>
+{{template "footer"}}

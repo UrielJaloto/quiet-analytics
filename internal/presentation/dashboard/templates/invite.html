@@ -1,0 +1,15 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Join {{.Data.Invitation.TeamName}}</h1>
+<p>You were invited as {{.Data.Invitation.Role}}.</p>
+{{if .Data.SignedIn}}<form method="post" action="/invite/{{.Data.Token}}" class="stacked">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<button type="submit">Accept invitation</button>
+</form>{{else}}<form method="post" action="/signup" class="stacked">
+<label>Email<input type="email" name="email" value="{{.Data.Invitation.Email}}" required></label>
+<label>Password<input type="password" name="password" minlength="10" maxlength="128" required></label>
+<input type="hidden" name="invitation" value="{{.Data.Token}}">
+<button type="submit">Sign up and join</button>
+</form>{{end}}
+</main>
+{{template "footer"}}

@@ -10,9 +10,16 @@ import (
 )
 
 type Dependencies struct {
-	Auth    Authenticator
-	Pingers []Pinger
-	Stats   http.Handler
+	Auth        Authenticator
+	Registrar   Registrar
+	SignIn      SignInService
+	Recovery    Recovery
+	Passwords   Passwords
+	Invitations Invitations
+	LoginEmail  middleware.Limiter
+	LoginIP     middleware.Limiter
+	Pingers     []Pinger
+	Stats       http.Handler
 }
 
 type Options struct {
@@ -60,6 +67,21 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /readyz", health.Readyz)
 	mux.HandleFunc("GET /static/app.css", serveStylesheet)
 	mux.HandleFunc("GET /{$}", d.home)
+	accounts := &AccountController{Dashboard: d}
+	mux.HandleFunc("GET /signup", accounts.SignupForm)
+	mux.HandleFunc("POST /signup", accounts.Signup)
+	mux.HandleFunc("GET /login", accounts.LoginForm)
+	mux.HandleFunc("POST /login", accounts.Login)
+	mux.HandleFunc("POST /logout", requireViewer(accounts.Logout))
+	mux.HandleFunc("GET /forgot", accounts.ForgotForm)
+	mux.HandleFunc("POST /forgot", accounts.Forgot)
+	mux.HandleFunc("GET /reset/{token}", accounts.ResetForm)
+	mux.HandleFunc("POST /reset/{token}", accounts.Reset)
+	mux.HandleFunc("GET /account", requireViewer(accounts.Show))
+	mux.HandleFunc("POST /account/password", requireViewer(accounts.ChangePassword))
+	invitations := &InvitationPageController{Dashboard: d}
+	mux.HandleFunc("GET /invite/{token}", invitations.Show)
+	mux.HandleFunc("POST /invite/{token}", requireViewer(invitations.Accept))
 }
 
 func (d *Dashboard) home(writer http.ResponseWriter, request *http.Request) {

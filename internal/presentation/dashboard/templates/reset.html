@@ -1,0 +1,10 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Choose a new password</h1>
+{{with .Data.Error}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/reset/{{.Data.Token}}" class="stacked">
+<label>New password<input type="password" name="password" minlength="10" maxlength="128" required></label>
+<button type="submit">Save password</button>
+</form>
+</main>
+{{template "footer"}}

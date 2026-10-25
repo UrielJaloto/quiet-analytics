@@ -1,0 +1,10 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Reset your password</h1>
+{{with .Data.Notice}}<p class="flash">{{.}}</p>{{end}}
+<form method="post" action="/forgot" class="stacked">
+<label>Email<input type="email" name="email" required></label>
+<button type="submit">Send reset link</button>
+</form>
+</main>
+{{template "footer"}}
