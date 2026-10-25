@@ -1,0 +1,31 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quiet-analytics</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{{end}}
+
+{{define "nav"}}<header class="nav">
+<a class="brand" href="/">quiet-analytics</a>
+{{if .Viewer}}<nav>
+<a href="/sites">Sites</a>
+<a href="/account">Account</a>
+<form method="post" action="/logout" class="inline">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<button type="submit" class="link">Sign out</button>
+</form>
+</nav>{{end}}
+</header>
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{end}}
+
+{{define "footer"}}<footer>
+<p>IP geolocation by <a href="https://db-ip.com">DB-IP</a></p>
+</footer>
+</body>
+</html>
+{{end}}
