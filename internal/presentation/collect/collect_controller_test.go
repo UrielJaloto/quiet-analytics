@@ -111,7 +111,7 @@ func TestCollect_UnknownFields_Ignored(t *testing.T) {
 }
 
 func TestCollect_Width(t *testing.T) {
-	cases := map[string]float64{"1280": 1280, "1280.5": 0, "-1": 0, "100001": 0, "": 0}
+	cases := map[string]float64{"1280": 1280, "0": 0, "100000": 100000, "1280.5": 0, "-1": 0, "100001": 0, "": 0}
 	for raw, want := range cases {
 		spy := &collectorSpy{}
 		body := `{"d":"example.com"}`
