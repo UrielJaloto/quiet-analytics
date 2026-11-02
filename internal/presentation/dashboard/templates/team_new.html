@@ -1,0 +1,11 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Create a team</h1>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/teams/new" class="stacked">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<label>Name<input name="name" maxlength="60" required></label>
+<button type="submit">Create team</button>
+</form>
+</main>
+{{template "footer"}}

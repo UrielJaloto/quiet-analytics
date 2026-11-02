@@ -19,6 +19,9 @@ type Dependencies struct {
 	Sites       Sites
 	Teams       Teams
 	Reports     Reports
+	TeamManager TeamManager
+	Inviter     Inviter
+	KeyManager  KeyManager
 	LoginEmail  middleware.Limiter
 	LoginIP     middleware.Limiter
 	Pingers     []Pinger
@@ -89,6 +92,17 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sites", requireViewer(sites.List))
 	mux.HandleFunc("GET /sites/new", requireViewer(sites.NewForm))
 	mux.HandleFunc("POST /sites/new", requireViewer(sites.Create))
+	teams := &TeamController{Dashboard: d}
+	mux.HandleFunc("GET /teams/new", requireViewer(teams.NewForm))
+	mux.HandleFunc("POST /teams/new", requireViewer(teams.Create))
+	mux.HandleFunc("GET /teams/{id}", requireViewer(teams.Show))
+	mux.HandleFunc("POST /teams/{id}/rename", requireViewer(teams.Rename))
+	mux.HandleFunc("POST /teams/{id}/members/{user}/role", requireViewer(teams.ChangeRole))
+	mux.HandleFunc("POST /teams/{id}/members/{user}/remove", requireViewer(teams.RemoveMember))
+	mux.HandleFunc("POST /teams/{id}/invitations", requireViewer(teams.Invite))
+	mux.HandleFunc("POST /teams/{id}/invitations/{inv}/revoke", requireViewer(teams.RevokeInvitation))
+	mux.HandleFunc("POST /teams/{id}/keys", requireViewer(teams.CreateKey))
+	mux.HandleFunc("POST /teams/{id}/keys/{key}/revoke", requireViewer(teams.RevokeKey))
 	reports := &ReportController{Dashboard: d}
 	mux.HandleFunc("GET /{domain}", requireViewer(reports.Show))
 	mux.HandleFunc("/{domain}/{section}", requireViewer(d.siteSection(map[string]http.HandlerFunc{

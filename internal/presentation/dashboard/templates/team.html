@@ -1,0 +1,79 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+{{$csrf := .CSRF}}{{$team := .Data.Team}}{{$admin := .Data.IsAdmin}}{{$me := .Data.ViewerID}}
+<h1>{{$team.Name}}</h1>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+{{with .Data.Secret}}<section class="card">
+<p>Copy this key now. It is not shown again.</p>
+<pre>{{.}}</pre>
+</section>{{end}}
+{{with .Data.InviteLink}}<section class="card">
+<p>Share this invitation link:</p>
+<pre>{{.}}</pre>
+</section>{{end}}
+{{if $admin}}<form method="post" action="/teams/{{$team.ID}}/rename" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<input name="name" value="{{$team.Name}}" maxlength="60" required>
+<button type="submit">Rename</button>
+</form>{{end}}
+<h2>Members</h2>
+<table>
+<thead><tr><th>Email</th><th>Role</th><th></th></tr></thead>
+<tbody>
+{{range .Data.Members}}<tr>
+<td>{{.Email}}</td>
+<td>{{if $admin}}<form method="post" action="/teams/{{$team.ID}}/members/{{.UserID}}/role" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<select name="role"><option value="admin"{{if eq .Role "admin"}} selected{{end}}>admin</option><option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option></select>
+<button type="submit">Change role</button>
+</form>{{else}}{{.Role}}{{end}}</td>
+<td>{{if eq .UserID $me}}<form method="post" action="/teams/{{$team.ID}}/members/{{.UserID}}/remove" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<button type="submit" class="danger">Leave team</button>
+</form>{{else if $admin}}<form method="post" action="/teams/{{$team.ID}}/members/{{.UserID}}/remove" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<button type="submit" class="danger">Remove</button>
+</form>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{if $admin}}<h2>Invitations</h2>
+{{if .Data.Invitations}}<table>
+<thead><tr><th>Email</th><th>Role</th><th>Expires</th><th></th></tr></thead>
+<tbody>
+{{range .Data.Invitations}}<tr>
+<td>{{.Email}}</td><td>{{.Role}}</td><td>{{.ExpiresAt.Format "2006-01-02"}}</td>
+<td><form method="post" action="/teams/{{$team.ID}}/invitations/{{.ID}}/revoke" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<button type="submit" class="link">Revoke</button>
+</form></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<p>No pending invitations.</p>{{end}}
+<form method="post" action="/teams/{{$team.ID}}/invitations" class="stacked">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<label>Email<input type="email" name="email" required></label>
+<label>Role<select name="role"><option value="viewer">viewer</option><option value="admin">admin</option></select></label>
+<button type="submit">Invite</button>
+</form>
+<h2>API keys</h2>
+{{if .Data.Keys}}<table>
+<thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+<tbody>
+{{range .Data.Keys}}<tr>
+<td>{{.Name}}</td><td><code>qa_{{.Prefix}}...</code></td><td>{{.CreatedAt.Format "2006-01-02"}}</td>
+<td>{{if .HasBeenUsed}}{{.LastUsedAt.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
+<td><form method="post" action="/teams/{{$team.ID}}/keys/{{.ID}}/revoke" class="inline">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<button type="submit" class="link">Revoke</button>
+</form></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<p>No API keys.</p>{{end}}
+<form method="post" action="/teams/{{$team.ID}}/keys" class="stacked">
+<input type="hidden" name="csrf_token" value="{{$csrf}}">
+<label>Name<input name="name" required></label>
+<button type="submit">Create key</button>
+</form>{{end}}
+</main>
+{{template "footer"}}
