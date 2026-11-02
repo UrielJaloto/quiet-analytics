@@ -1,0 +1,17 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Sites</h1>
+<p><a href="/sites/new">Add a site</a> · <a href="/teams/new">Create a team</a></p>
+{{if .Data}}<table>
+<thead><tr><th>Domain</th><th>Team</th><th>Role</th><th></th></tr></thead>
+<tbody>
+{{range .Data}}<tr>
+<td><a href="/{{.Domain}}">{{.Domain}}</a></td>
+<td><a href="/teams/{{.TeamID}}">{{.TeamName}}</a></td>
+<td>{{.Role}}</td>
+<td><a href="/{{.Domain}}/settings">Settings</a></td>
+</tr>
+{{end}}</tbody>
+</table>{{else}}<p>No sites yet. <a href="/sites/new">Add your first site</a>.</p>{{end}}
+</main>
+{{template "footer"}}

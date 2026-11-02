@@ -1,0 +1,15 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>Add a site</h1>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+<form method="post" action="/sites/new" class="stacked">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<label>Domain<input name="domain" value="{{.Data.Domain}}" placeholder="example.com" required></label>
+<label>Time zone<input name="timezone" value="{{.Data.Timezone}}" required></label>
+<label>Team<select name="team_id">
+{{$selected := .Data.TeamID}}{{range .Data.Teams}}<option value="{{.ID}}"{{if eq .ID $selected}} selected{{end}}>{{.Name}}</option>
+{{end}}</select></label>
+<button type="submit">Add site</button>
+</form>
+</main>
+{{template "footer"}}

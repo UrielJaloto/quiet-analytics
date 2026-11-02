@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -47,15 +46,11 @@ type Passwords interface {
 type formView struct {
 	Email      string
 	Token      string
-	Error      string
 	Notice     string
 	Invitation string
 }
 
-var formMessages = []struct {
-	err     error
-	message string
-}{
+var accountMessages = formMessages{
 	{account.ErrEmailTaken, "email already registered"},
 	{account.ErrInvalidEmail, "enter a valid email"},
 	{account.ErrPasswordLength, "password must have 10 to 128 characters"},
@@ -65,27 +60,8 @@ var formMessages = []struct {
 	{account.ErrResetTokenNotFound, "reset link is invalid or expired"},
 }
 
-func formMessage(err error) (string, bool) {
-	for _, known := range formMessages {
-		if errors.Is(err, known.err) {
-			return known.message, true
-		}
-	}
-	return "", false
-}
-
 type AccountController struct {
 	*Dashboard
-}
-
-func (c *AccountController) renderForm(w http.ResponseWriter, r *http.Request, page string, view formView, err error) {
-	message, known := formMessage(err)
-	if !known {
-		c.presentError(w, r, err)
-		return
-	}
-	view.Error = message
-	c.render(w, r, http.StatusUnprocessableEntity, page, view)
 }
 
 func (c *AccountController) SignupForm(writer http.ResponseWriter, request *http.Request) {
@@ -96,7 +72,7 @@ func (c *AccountController) Signup(writer http.ResponseWriter, request *http.Req
 	in := registration.SignUp{Email: request.PostFormValue("email"), Password: request.PostFormValue("password"), InvitationToken: request.PostFormValue("invitation")}
 	view := formView{Email: in.Email, Invitation: in.InvitationToken}
 	if _, err := c.dependencies.Registrar.Register(request.Context(), in); err != nil {
-		c.renderForm(writer, request, signupPage, view, err)
+		c.presentFormError(writer, request, signupPage, view, accountMessages, err)
 		return
 	}
 	signedIn, err := c.dependencies.SignIn.SignIn(request.Context(), auth.Credentials{Email: in.Email, Password: in.Password})
@@ -116,13 +92,12 @@ func (c *AccountController) Login(writer http.ResponseWriter, request *http.Requ
 	credentials := auth.Credentials{Email: request.PostFormValue("email"), Password: request.PostFormValue("password")}
 	view := formView{Email: credentials.Email}
 	if !c.allowLogin(request, credentials.Email) {
-		view.Error = messageTooManyAttempts
-		c.render(writer, request, http.StatusTooManyRequests, loginPage, view)
+		c.renderMessage(writer, request, http.StatusTooManyRequests, loginPage, view, messageTooManyAttempts)
 		return
 	}
 	signedIn, err := c.dependencies.SignIn.SignIn(request.Context(), credentials)
 	if err != nil {
-		c.renderForm(writer, request, loginPage, view, err)
+		c.presentFormError(writer, request, loginPage, view, accountMessages, err)
 		return
 	}
 	setSessionCookie(writer, signedIn.Token, signedIn.ExpiresAt, c.opts.SecureCookies)
@@ -166,7 +141,7 @@ func (c *AccountController) ResetForm(writer http.ResponseWriter, request *http.
 func (c *AccountController) Reset(writer http.ResponseWriter, request *http.Request) {
 	in := accountservice.PasswordReset{Token: request.PathValue("token"), Password: request.PostFormValue("password")}
 	if err := c.dependencies.Passwords.ResetPassword(request.Context(), in); err != nil {
-		c.renderForm(writer, request, resetPage, formView{Token: in.Token}, err)
+		c.presentFormError(writer, request, resetPage, formView{Token: in.Token}, accountMessages, err)
 		return
 	}
 	http.Redirect(writer, request, "/login", http.StatusSeeOther)
@@ -186,7 +161,7 @@ func (c *AccountController) ChangePassword(writer http.ResponseWriter, request *
 	viewer, _ := viewerFrom(request.Context())
 	change := accountservice.PasswordChange{UserID: viewer.UserID, Current: request.PostFormValue("current"), New: request.PostFormValue("new")}
 	if err := c.dependencies.Passwords.ChangePassword(request.Context(), change); err != nil {
-		c.renderForm(writer, request, accountPage, formView{Email: viewer.Email}, err)
+		c.presentFormError(writer, request, accountPage, formView{Email: viewer.Email}, accountMessages, err)
 		return
 	}
 	clearSessionCookie(writer, c.opts.SecureCookies)

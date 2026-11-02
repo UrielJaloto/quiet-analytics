@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -61,5 +62,16 @@ func TestSecurityHeaders_Dashboard(t *testing.T) {
 
 	if response.Header().Get("X-Content-Type-Options") != "nosniff" || response.Header().Get("Referrer-Policy") != "same-origin" || response.Header().Get("Content-Security-Policy") == "" {
 		t.Errorf("headers = %v, want the DASH-6 headers", response.Header())
+	}
+}
+
+func TestSiteSection_Unknown_404(t *testing.T) {
+	for _, path := range []string{"/example.com/unknown", "/reset/tok/extra"} {
+		if response := getPage(newTestHandler(signedInDependencies()), path, true); response.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, response.Code)
+		}
+	}
+	if response := postForm(newTestHandler(signedInDependencies()), "/example.com/settings", url.Values{}, true); response.Code != http.StatusNotFound {
+		t.Errorf("POST settings = %d, want 404", response.Code)
 	}
 }

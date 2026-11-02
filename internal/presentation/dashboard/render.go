@@ -31,6 +31,7 @@ type pageData struct {
 	CSRF   string
 	Data   any
 	Flash  string
+	Error  string
 }
 
 type renderer struct {
@@ -64,11 +65,18 @@ func mustParsePages(source fs.FS, log *slog.Logger) *renderer {
 }
 
 func (d *renderer) render(writer http.ResponseWriter, request *http.Request, status int, page string, data any) {
-	d.renderFlash(writer, request, status, page, data, "")
+	d.renderView(writer, request, status, page, pageData{Data: data})
 }
 
 func (d *renderer) renderFlash(writer http.ResponseWriter, request *http.Request, status int, page string, data any, flash string) {
-	view := pageData{Data: data, Flash: flash}
+	d.renderView(writer, request, status, page, pageData{Data: data, Flash: flash})
+}
+
+func (d *renderer) renderMessage(writer http.ResponseWriter, request *http.Request, status int, page string, data any, message string) {
+	d.renderView(writer, request, status, page, pageData{Data: data, Error: message})
+}
+
+func (d *renderer) renderView(writer http.ResponseWriter, request *http.Request, status int, page string, view pageData) {
 	if viewer, signedIn := viewerFrom(request.Context()); signedIn {
 		view.Viewer = &viewer
 		view.CSRF = viewer.CSRF

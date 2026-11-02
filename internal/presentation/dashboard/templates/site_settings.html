@@ -1,0 +1,14 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>{{.Data.Site.Domain}}</h1>
+<p>Team {{.Data.Site.TeamName}} · time zone {{.Data.Site.Timezone}} · <a href="/{{.Data.Site.Domain}}">View report</a></p>
+<h2>Tracking snippet</h2>
+<p>Paste this into the head of every page:</p>
+<pre>{{.Data.Snippet}}</pre>
+{{if .Data.Site.CanManage}}<h2>Delete site</h2>
+<form method="post" action="/{{.Data.Site.Domain}}/delete" class="stacked">
+<input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<button type="submit" class="danger">Delete {{.Data.Site.Domain}} and its data</button>
+</form>{{end}}
+</main>
+{{template "footer"}}

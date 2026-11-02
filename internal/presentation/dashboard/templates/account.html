@@ -3,7 +3,7 @@
 <h1>Account</h1>
 <p>Signed in as {{.Data.Email}}</p>
 <h2>Change password</h2>
-{{with .Data.Error}}<p class="error">{{.}}</p>{{end}}
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
 <form method="post" action="/account/password" class="stacked">
 <input type="hidden" name="csrf_token" value="{{.CSRF}}">
 <label>Current password<input type="password" name="current" required></label>

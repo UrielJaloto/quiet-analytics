@@ -1,0 +1,118 @@
+package dashboard
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/UrielJaloto/quiet-analytics/internal/domain/site"
+	"github.com/UrielJaloto/quiet-analytics/internal/domain/team"
+	siteservice "github.com/UrielJaloto/quiet-analytics/internal/services/site"
+	teamservice "github.com/UrielJaloto/quiet-analytics/internal/services/team"
+)
+
+const (
+	sitesPage        = "sites.html"
+	siteNewPage      = "site_new.html"
+	siteSettingsPage = "site_settings.html"
+	defaultTimezone  = "UTC"
+)
+
+type Sites interface {
+	Add(ctx context.Context, in siteservice.NewSite) (siteservice.SiteView, error)
+	List(ctx context.Context, actorID string) ([]siteservice.SiteView, error)
+	Find(ctx context.Context, actorID, domain string) (siteservice.SiteView, error)
+	Delete(ctx context.Context, in siteservice.SiteRemoval) error
+}
+
+type Teams interface {
+	List(ctx context.Context, actorID string) ([]teamservice.TeamView, error)
+}
+
+var siteMessages = formMessages{
+	{site.ErrInvalidDomain, "invalid domain"},
+	{site.ErrInvalidTimezone, "invalid time zone"},
+	{site.ErrDomainTaken, "domain already registered"},
+	{site.ErrSiteLimit, "site limit reached"},
+	{team.ErrAdminRequired, "admin role required"},
+}
+
+type siteFormView struct {
+	Domain   string
+	Timezone string
+	TeamID   string
+	Teams    []teamservice.TeamView
+}
+
+type siteSettingsView struct {
+	Site    siteservice.SiteView
+	Snippet string
+}
+
+type SiteController struct {
+	*Dashboard
+}
+
+func (c *SiteController) List(writer http.ResponseWriter, request *http.Request) {
+	viewer, _ := viewerFrom(request.Context())
+	sites, err := c.dependencies.Sites.List(request.Context(), viewer.UserID)
+	if err != nil {
+		c.presentError(writer, request, err)
+		return
+	}
+	c.render(writer, request, http.StatusOK, sitesPage, sites)
+}
+
+func (c *SiteController) NewForm(writer http.ResponseWriter, request *http.Request) {
+	c.renderNewForm(writer, request, siteFormView{Timezone: defaultTimezone}, nil)
+}
+
+func (c *SiteController) Create(writer http.ResponseWriter, request *http.Request) {
+	viewer, _ := viewerFrom(request.Context())
+	in := siteservice.NewSite{ActorID: viewer.UserID, TeamID: request.PostFormValue("team_id"), Domain: request.PostFormValue("domain"), Timezone: request.PostFormValue("timezone")}
+	added, err := c.dependencies.Sites.Add(request.Context(), in)
+	if err != nil {
+		c.renderNewForm(writer, request, siteFormView{Domain: in.Domain, Timezone: in.Timezone, TeamID: in.TeamID}, err)
+		return
+	}
+	http.Redirect(writer, request, "/"+added.Domain+"/settings", http.StatusSeeOther)
+}
+
+func (c *SiteController) renderNewForm(writer http.ResponseWriter, request *http.Request, view siteFormView, failure error) {
+	viewer, _ := viewerFrom(request.Context())
+	teams, err := c.dependencies.Teams.List(request.Context(), viewer.UserID)
+	if err != nil {
+		c.presentError(writer, request, err)
+		return
+	}
+	for _, candidate := range teams {
+		if candidate.Role == string(team.Admin) {
+			view.Teams = append(view.Teams, candidate)
+		}
+	}
+	if failure != nil {
+		c.presentFormError(writer, request, siteNewPage, view, siteMessages, failure)
+		return
+	}
+	c.render(writer, request, http.StatusOK, siteNewPage, view)
+}
+
+func (c *SiteController) Settings(writer http.ResponseWriter, request *http.Request) {
+	viewer, _ := viewerFrom(request.Context())
+	found, err := c.dependencies.Sites.Find(request.Context(), viewer.UserID, request.PathValue("domain"))
+	if err != nil {
+		c.presentError(writer, request, err)
+		return
+	}
+	snippet := fmt.Sprintf(`<script defer data-domain="%s" src="%s/script.js"></script>`, found.Domain, c.opts.CollectorURL)
+	c.render(writer, request, http.StatusOK, siteSettingsPage, siteSettingsView{Site: found, Snippet: snippet})
+}
+
+func (c *SiteController) Delete(writer http.ResponseWriter, request *http.Request) {
+	viewer, _ := viewerFrom(request.Context())
+	if err := c.dependencies.Sites.Delete(request.Context(), siteservice.SiteRemoval{ActorID: viewer.UserID, Domain: request.PathValue("domain")}); err != nil {
+		c.presentError(writer, request, err)
+		return
+	}
+	http.Redirect(writer, request, "/sites", http.StatusSeeOther)
+}

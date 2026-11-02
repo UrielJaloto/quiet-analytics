@@ -16,6 +16,8 @@ type Dependencies struct {
 	Recovery    Recovery
 	Passwords   Passwords
 	Invitations Invitations
+	Sites       Sites
+	Teams       Teams
 	LoginEmail  middleware.Limiter
 	LoginIP     middleware.Limiter
 	Pingers     []Pinger
@@ -82,6 +84,14 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	invitations := &InvitationPageController{Dashboard: d}
 	mux.HandleFunc("GET /invite/{token}", invitations.Show)
 	mux.HandleFunc("POST /invite/{token}", requireViewer(invitations.Accept))
+	sites := &SiteController{Dashboard: d}
+	mux.HandleFunc("GET /sites", requireViewer(sites.List))
+	mux.HandleFunc("GET /sites/new", requireViewer(sites.NewForm))
+	mux.HandleFunc("POST /sites/new", requireViewer(sites.Create))
+	mux.HandleFunc("/{domain}/{section}", requireViewer(d.siteSection(map[string]http.HandlerFunc{
+		"GET settings": sites.Settings,
+		"POST delete":  sites.Delete,
+	})))
 }
 
 func (d *Dashboard) home(writer http.ResponseWriter, request *http.Request) {
@@ -90,4 +100,15 @@ func (d *Dashboard) home(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	http.Redirect(writer, request, "/login", http.StatusSeeOther)
+}
+
+func (d *Dashboard) siteSection(sections map[string]http.HandlerFunc) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		handler, found := sections[request.Method+" "+request.PathValue("section")]
+		if !found {
+			d.render(writer, request, http.StatusNotFound, errorPage, messageNotFound)
+			return
+		}
+		handler(writer, request)
+	}
 }
