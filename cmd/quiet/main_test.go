@@ -9,12 +9,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,6 +28,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/clickhouse"
+	"github.com/UrielJaloto/quiet-analytics/internal/test/procstop"
 )
 
 const (
@@ -30,6 +36,7 @@ const (
 	defaultPostgresURL  = "postgres://quiet:quiet@localhost:5432/postgres?sslmode=disable"
 	defaultClickHouse   = "clickhouse://quiet:quiet@localhost:9000/quiet"
 	defaultKafkaBrokers = "localhost:9092"
+	startTimeout        = 20 * time.Second
 	runTimeout          = 60 * time.Second
 )
 
@@ -118,6 +125,86 @@ func TestMain_Migrate_Unreachable(t *testing.T) {
 	}
 }
 
+func TestMain_AllRoles_ServeHealth(t *testing.T) {
+	stack := startStack(t, buildBinary(t, "quiet"))
+
+	for _, path := range []string{stack.collector + "/healthz", stack.api + "/healthz", stack.api + "/readyz"} {
+		if status, _ := fetch(t, path); status != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, status)
+		}
+	}
+	if _, body := fetch(t, stack.metrics+"/metrics"); !strings.Contains(body, "quiet_events_received_total") {
+		t.Errorf("metrics lack the ingest counter: %s", body)
+	}
+}
+
+func TestMain_SIGTERM_ExitsZero(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SIGTERM is not available on Windows")
+	}
+	stack := startStack(t, buildBinary(t, "quiet"))
+
+	if err := stack.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := stack.wait(t); code != 0 {
+		t.Errorf("exit = %d, want 0\n%s", code, stack.output.String())
+	}
+}
+
+func TestMain_RoleFailure_ExitsOne(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	binary := buildBinary(t, "quiet")
+	environment := append(migratedEnvironment(t, binary), "QUIET_API_ADDR="+occupied.Addr().String(), "QUIET_OTLP_ENDPOINT=http://"+silentEndpoint(t), "QUIET_TRACE_RATIO=1")
+
+	result := runBinary(t, binary, environment)
+
+	if result.code != 1 || !strings.Contains(result.stdout, `"level":"ERROR"`) || !strings.Contains(result.stdout, `"msg":"flush traces"`) {
+		t.Errorf("exit = %d, stdout %s", result.code, result.stdout)
+	}
+}
+
+func TestMain_SingleRole(t *testing.T) {
+	stack := startStack(t, buildBinary(t, "quiet"), "collector")
+
+	if status, _ := fetch(t, stack.collector+"/healthz"); status != http.StatusOK {
+		t.Errorf("collector healthz = %d", status)
+	}
+	if _, err := http.Get(stack.api + "/healthz"); err == nil {
+		t.Error("the api port must stay closed when only the collector runs")
+	}
+}
+
+func TestMain_CollectorNeedsReachableDatabase(t *testing.T) {
+	environment := append(stackEnvironment(t), "QUIET_DATABASE_URL=postgres://quiet:quiet@127.0.0.1:1/quiet?sslmode=disable&connect_timeout=2")
+
+	if result := runBinary(t, buildBinary(t, "quiet"), environment, "collector"); result.code != 1 {
+		t.Errorf("exit = %d, want 1", result.code)
+	}
+}
+
+func TestMain_BrokenRoleDependencies_ExitOne(t *testing.T) {
+	cases := map[string][]string{
+		"geoip file":     {"QUIET_GEOIP_PATH=" + filepath.Join(t.TempDir(), "missing.csv"), "collector"},
+		"clickhouse":     {"QUIET_CLICKHOUSE_URL=clickhouse://quiet:quiet@127.0.0.1:1/quiet?dial_timeout=2s", "enricher"},
+		"site directory": {"QUIET_DATABASE_URL=" + emptyDatabase(t), "collector"},
+		"otlp endpoint":  {"QUIET_OTLP_ENDPOINT=http://%zz", "api"},
+	}
+	binary := buildBinary(t, "quiet")
+	for name, input := range cases {
+		result := runBinary(t, binary, append(migratedEnvironment(t, binary), input[0]), input[1:]...)
+
+		if result.code != 1 {
+			t.Errorf("%s: exit %d, want 1\n%s%s", name, result.code, result.stdout, result.stderr)
+		}
+	}
+}
+
 func TestMain_Migrate_IncompatibleHistory(t *testing.T) {
 	binary := buildBinary(t, "quiet")
 	cases := map[string]func(environment []string){
@@ -135,6 +222,72 @@ func TestMain_Migrate_IncompatibleHistory(t *testing.T) {
 		if result := runBinary(t, binary, environment, "migrate"); result.code != 1 {
 			t.Errorf("%s: exit %d, want 1", name, result.code)
 		}
+	}
+}
+
+func TestMain_BackgroundFailures_AreLogged(t *testing.T) {
+	binary := buildBinary(t, "quiet")
+	environment := migratedEnvironment(t, binary)
+	postgresExec(t, valueOf(environment, "QUIET_DATABASE_URL"), "DROP TABLE salts")
+	produceRecord(t, valueOf(environment, "QUIET_KAFKA_TOPIC"), []byte("not an event"))
+
+	stack := startStackWith(t, binary, environment, "collector", "enricher")
+
+	for _, want := range []string{`"msg":"forget salts"`, `"msg":"invalid record"`} {
+		if !eventually(func() bool { return strings.Contains(stack.output.String(), want) }) {
+			t.Errorf("output lacks %s\n%s", want, stack.output.String())
+		}
+	}
+}
+
+func silentEndpoint(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	accepted := make(chan struct{})
+	go func() {
+		defer close(accepted)
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, connection)
+		}
+	}()
+	t.Cleanup(func() {
+		listener.Close()
+		<-accepted
+		for _, connection := range held {
+			connection.Close()
+		}
+	})
+	return listener.Addr().String()
+}
+
+func eventually(condition func() bool) bool {
+	deadline := time.Now().Add(startTimeout)
+	for time.Now().Before(deadline) {
+		if condition() {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
+func produceRecord(t *testing.T, topic string, value []byte) {
+	t.Helper()
+	client, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(kafkaBrokers(), ",")...), kgo.DefaultProduceTopic(topic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.ProduceSync(context.Background(), &kgo.Record{Value: value}).FirstErr(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -190,6 +343,104 @@ func firstLine(s string) string {
 	return line
 }
 
+type lockedBuffer struct {
+	mutex  sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(data []byte) (int, error) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.Write(data)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return b.buffer.String()
+}
+
+type stack struct {
+	collector string
+	api       string
+	metrics   string
+	cmd       *exec.Cmd
+	output    *lockedBuffer
+	done      chan struct{}
+}
+
+func startStack(t *testing.T, binary string, roles ...string) *stack {
+	t.Helper()
+	return startStackWith(t, binary, migratedEnvironment(t, binary), roles...)
+}
+
+func startStackWith(t *testing.T, binary string, environment []string, roles ...string) *stack {
+	t.Helper()
+	s := &stack{collector: "http://" + valueOf(environment, "QUIET_COLLECTOR_ADDR"), api: "http://" + valueOf(environment, "QUIET_API_ADDR"), metrics: "http://" + valueOf(environment, "QUIET_METRICS_ADDR"), output: &lockedBuffer{}, done: make(chan struct{})}
+	s.cmd = command(context.Background(), binary, environment, roles...)
+	s.cmd.Stdout, s.cmd.Stderr = s.output, s.output
+	procstop.Configure(s.cmd)
+	if err := s.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { s.cmd.Wait(); close(s.done) }()
+	t.Cleanup(func() { s.stop(t) })
+	s.waitHealthy(t)
+	return s
+}
+
+func (s *stack) waitHealthy(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(startTimeout)
+	for time.Now().Before(deadline) {
+		if response, err := http.Get(s.metrics + "/metrics"); err == nil {
+			response.Body.Close()
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("stack not healthy within %s\n%s", startTimeout, s.output.String())
+}
+
+func (s *stack) stop(t *testing.T) {
+	t.Helper()
+	if err := procstop.Stop(s.cmd.Process); err != nil {
+		t.Errorf("stop quiet: %v", err)
+		s.cmd.Process.Kill()
+	}
+	if code := s.wait(t); code != 0 {
+		t.Errorf("quiet exited %d after the stop signal\n%s", code, s.output.String())
+	}
+}
+
+func (s *stack) wait(t *testing.T) int {
+	t.Helper()
+	select {
+	case <-s.done:
+		return s.cmd.ProcessState.ExitCode()
+	case <-time.After(runTimeout):
+		t.Fatal("quiet did not stop")
+		return -1
+	}
+}
+
+func fetch(t *testing.T, target string) (int, string) {
+	t.Helper()
+	deadline := time.Now().Add(startTimeout)
+	for {
+		response, err := http.Get(target)
+		if err == nil {
+			defer response.Body.Close()
+			body, _ := io.ReadAll(response.Body)
+			return response.StatusCode, string(body)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s: %v", target, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func valueOf(environment []string, name string) string {
 	for _, entry := range environment {
 		if value, found := strings.CutPrefix(entry, name+"="); found {
@@ -197,6 +448,26 @@ func valueOf(environment []string, name string) string {
 		}
 	}
 	return ""
+}
+
+func migratedEnvironment(t *testing.T, binary string) []string {
+	t.Helper()
+	environment := stackEnvironment(t)
+	if migrated := runBinary(t, binary, environment, "migrate"); migrated.code != 0 {
+		t.Fatalf("migrate = %d %s %s", migrated.code, migrated.stdout, migrated.stderr)
+	}
+	return environment
+}
+
+func stackEnvironment(t *testing.T) []string {
+	t.Helper()
+	return append(storesEnv(t),
+		"QUIET_COLLECTOR_ADDR="+freeAddr(t),
+		"QUIET_API_ADDR="+freeAddr(t),
+		"QUIET_METRICS_ADDR="+freeAddr(t),
+		"QUIET_SHUTDOWN_TIMEOUT=2s",
+		"QUIET_ENRICH_FLUSH_INTERVAL=200ms",
+	)
 }
 
 func storesEnv(t *testing.T) []string {
@@ -211,6 +482,16 @@ func storesEnv(t *testing.T) []string {
 		"QUIET_KAFKA_GROUP=" + uniqueName(t),
 		"QUIET_KAFKA_PARTITIONS=1",
 	}
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return listener.Addr().String()
 }
 
 func uniqueName(t *testing.T) string {

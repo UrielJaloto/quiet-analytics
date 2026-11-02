@@ -46,3 +46,23 @@ func TestRouter_RateLimited_HasCORS(t *testing.T) {
 		t.Errorf("response = %d, CORS %q, calls %d; want 429 with CORS and no collect", response.Code, response.Header().Get("Access-Control-Allow-Origin"), spy.calls)
 	}
 }
+
+func TestRouter_RoutedSeesPattern(t *testing.T) {
+	var seen []string
+	capture := func(route func(*http.Request) string) middleware.Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				seen = append(seen, route(request))
+				next.ServeHTTP(writer, request)
+			})
+		}
+	}
+	router := NewRouter(&collectorSpy{}, RouterMiddleware{Routed: []middleware.Routed{capture}})
+
+	get(router, "/script.js")
+	get(router, "/nowhere")
+
+	if strings.Join(seen, " ") != "/script.js unmatched" {
+		t.Errorf("routes = %v", seen)
+	}
+}

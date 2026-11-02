@@ -51,3 +51,24 @@ func TestRecorder_Unwrap(t *testing.T) {
 		t.Errorf("recorder = %+v, want the inner writer, status 200 kept after the first write, 2 bytes", recorder)
 	}
 }
+
+func TestBind_PassesRouteInOrder(t *testing.T) {
+	var order []string
+	named := func(name string) Routed {
+		return func(route func(*http.Request) string) Middleware {
+			return func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+					order = append(order, name+":"+route(request))
+					next.ServeHTTP(writer, request)
+				})
+			}
+		}
+	}
+	route := func(*http.Request) string { return "/p" }
+
+	Chain(http.NotFoundHandler(), Bind(route, named("a"), named("b"))...).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+
+	if len(order) != 2 || order[0] != "a:/p" || order[1] != "b:/p" {
+		t.Errorf("order = %v", order)
+	}
+}

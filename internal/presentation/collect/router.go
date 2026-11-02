@@ -3,13 +3,15 @@ package collect
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/UrielJaloto/quiet-analytics/internal/presentation/middleware"
 )
 
 type RouterMiddleware struct {
-	Outer []middleware.Middleware
-	Event []middleware.Middleware
+	Routed []middleware.Routed
+	Outer  []middleware.Middleware
+	Event  []middleware.Middleware
 }
 
 func NewRouter(collector Collector, wrap RouterMiddleware) http.Handler {
@@ -19,7 +21,8 @@ func NewRouter(collector Collector, wrap RouterMiddleware) http.Handler {
 	mux.Handle("POST /api/event", allowAnyOrigin(middleware.Chain(http.HandlerFunc(controller.Collect), wrap.Event...)))
 	mux.Handle("OPTIONS /api/event", allowAnyOrigin(http.HandlerFunc(preflight)))
 	mux.HandleFunc("GET /healthz", healthz)
-	return middleware.Chain(mux, wrap.Outer...)
+	route := func(request *http.Request) string { return middleware.Route(mux, request) }
+	return middleware.Chain(mux, slices.Concat(middleware.Bind(route, wrap.Routed...), wrap.Outer)...)
 }
 
 func allowAnyOrigin(next http.Handler) http.Handler {

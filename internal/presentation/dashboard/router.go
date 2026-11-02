@@ -9,6 +9,8 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/presentation/middleware"
 )
 
+const appPattern = "/"
+
 type Dependencies struct {
 	Auth        Authenticator
 	Registrar   Registrar
@@ -26,6 +28,7 @@ type Dependencies struct {
 	LoginIP     middleware.Limiter
 	Pingers     []Pinger
 	Stats       http.Handler
+	StatsRoutes []string
 }
 
 type Options struct {
@@ -35,7 +38,8 @@ type Options struct {
 }
 
 type RouterMiddleware struct {
-	Outer []middleware.Middleware
+	Routed []middleware.Routed
+	Outer  []middleware.Middleware
 }
 
 type Dashboard struct {
@@ -54,9 +58,19 @@ func New(dependencies Dependencies, options Options, wrap RouterMiddleware) http
 	dashboard.routes(mux)
 	app := middleware.Chain(mux, dashboard.session, dashboard.csrf)
 	root := http.NewServeMux()
-	root.Handle("/api/v1/", dependencies.Stats)
-	root.Handle("/", app)
-	return middleware.Chain(root, slices.Concat(wrap.Outer, []middleware.Middleware{middleware.SecurityHeaders()})...)
+	for _, pattern := range dependencies.StatsRoutes {
+		root.Handle(pattern, dependencies.Stats)
+	}
+	root.Handle(appPattern, app)
+	route := func(request *http.Request) string { return matchRoute(root, mux, request) }
+	return middleware.Chain(root, slices.Concat(middleware.Bind(route, wrap.Routed...), wrap.Outer, []middleware.Middleware{middleware.SecurityHeaders()})...)
+}
+
+func matchRoute(root, app *http.ServeMux, r *http.Request) string {
+	if pattern := middleware.Route(root, r); pattern != appPattern {
+		return pattern
+	}
+	return middleware.Route(app, r)
 }
 
 func parseHost(rawURL string) string {

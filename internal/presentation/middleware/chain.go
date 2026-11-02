@@ -9,6 +9,16 @@ const unmatchedRoute = "unmatched"
 
 type Middleware func(http.Handler) http.Handler
 
+type Routed func(route func(*http.Request) string) Middleware
+
+func Bind(route func(*http.Request) string, routed ...Routed) []Middleware {
+	bound := make([]Middleware, len(routed))
+	for index, item := range routed {
+		bound[index] = item(route)
+	}
+	return bound
+}
+
 func Chain(handler http.Handler, middlewares ...Middleware) http.Handler {
 	for index := len(middlewares) - 1; index >= 0; index-- {
 		handler = middlewares[index](handler)

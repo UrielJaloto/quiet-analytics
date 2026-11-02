@@ -1,7 +1,10 @@
 package statsapi
 
 import (
+	"net/http"
 	"testing"
+
+	"github.com/UrielJaloto/quiet-analytics/internal/presentation/middleware"
 )
 
 func TestRouter_RateLimitedPerKey(t *testing.T) {
@@ -32,5 +35,24 @@ func TestRouter_EveryRouteRegistered(t *testing.T) {
 		if response := serve(newTestRouter(&reportsSpy{}), path+"?site_id=example.com", "Bearer "+validSecret); response.Code != 200 {
 			t.Errorf("%s = %d, want 200", route, response.Code)
 		}
+	}
+}
+
+func TestRouter_RoutedSeesPattern(t *testing.T) {
+	var seen string
+	capture := func(route func(*http.Request) string) middleware.Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				seen = route(request)
+				next.ServeHTTP(writer, request)
+			})
+		}
+	}
+	router := NewRouter(authenticatorStub{}, &reportsSpy{}, RouterMiddleware{Routed: []middleware.Routed{capture}, Limiter: &limiterStub{allowed: true}})
+
+	serve(router, "/api/v1/stats/breakdown?site_id=example.com", "")
+
+	if seen != "/api/v1/stats/breakdown" {
+		t.Errorf("route = %q", seen)
 	}
 }
