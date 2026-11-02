@@ -82,7 +82,7 @@ func TestReport_Change_Formatting(t *testing.T) {
 		change    int64
 		hasChange bool
 		want      string
-	}{{12, true, "+12%"}, {-5, true, "-5%"}, {0, true, "0%"}, {30, false, "-"}}
+	}{{12, true, "+12%"}, {1, true, "+1%"}, {-5, true, "-5%"}, {0, true, "0%"}, {30, false, "-"}}
 	for _, testCase := range cases {
 		if got := formatChange(testCase.change, testCase.hasChange); got != testCase.want {
 			t.Errorf("formatChange(%d, %v) = %q, want %q", testCase.change, testCase.hasChange, got, testCase.want)
@@ -91,7 +91,7 @@ func TestReport_Change_Formatting(t *testing.T) {
 }
 
 func TestReport_Duration_Formatting(t *testing.T) {
-	for seconds, want := range map[int64]string{45: "45s", 65: "1m 05s", 3725: "62m 05s"} {
+	for seconds, want := range map[int64]string{45: "45s", 59: "59s", 60: "1m 00s", 65: "1m 05s", 3725: "62m 05s"} {
 		if got := formatDuration(seconds); got != want {
 			t.Errorf("formatDuration(%d) = %q, want %q", seconds, got, want)
 		}

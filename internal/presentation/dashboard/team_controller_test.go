@@ -155,6 +155,16 @@ func TestTeam_ViewerView(t *testing.T) {
 	}
 }
 
+func TestTeam_ViewerView_SkipsAdminQueries(t *testing.T) {
+	for _, call := range []string{"pending", "keys"} {
+		response := getPage(teamHandler(&teamDoubles{role: "viewer", failOn: call, err: errUnexpected}), "/teams/t1", true)
+
+		if response.Code != http.StatusOK {
+			t.Errorf("%s: status %d, a viewer page must not query admin data", call, response.Code)
+		}
+	}
+}
+
 func TestTeam_Invite_Mailed(t *testing.T) {
 	doubles := adminTeam()
 	doubles.mailed = true

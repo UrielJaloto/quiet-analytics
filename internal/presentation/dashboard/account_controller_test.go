@@ -9,6 +9,7 @@ import (
 
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/account"
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/team"
+	"github.com/UrielJaloto/quiet-analytics/internal/presentation/middleware"
 )
 
 var errUnexpected = errors.New("x")
@@ -85,6 +86,20 @@ func TestLogin_RateLimited(t *testing.T) {
 		if response.Code != http.StatusTooManyRequests || !strings.Contains(response.Body.String(), "too many attempts") || fixture.signIn.calls != 0 {
 			t.Errorf("%s: %d, sign in calls %d", name, response.Code, fixture.signIn.calls)
 		}
+	}
+}
+
+func TestLogin_LimiterKeys(t *testing.T) {
+	fixture := newAccountFixture()
+	byEmail, byIP := &recordingLimiter{}, &recordingLimiter{}
+	fixture.dependencies.LoginEmail, fixture.dependencies.LoginIP = byEmail, byIP
+
+	handler := New(fixture.dependencies, Options{BaseURL: baseURL}, RouterMiddleware{Outer: []middleware.Middleware{middleware.ClientIP(nil)}})
+
+	postForm(handler, "/login", url.Values{"email": {"  Ana@Example.COM "}, "password": {"x"}}, false)
+
+	if len(byEmail.keys) != 1 || byEmail.keys[0] != "ana@example.com" || len(byIP.keys) != 1 || byIP.keys[0] != "192.0.2.1" {
+		t.Errorf("limiter keys = %v / %v", byEmail.keys, byIP.keys)
 	}
 }
 

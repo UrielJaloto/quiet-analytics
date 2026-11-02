@@ -84,6 +84,13 @@ type limiterStub struct{ allowed bool }
 
 func (l limiterStub) Allow(string) (bool, time.Duration) { return l.allowed, time.Minute }
 
+type recordingLimiter struct{ keys []string }
+
+func (l *recordingLimiter) Allow(key string) (bool, time.Duration) {
+	l.keys = append(l.keys, key)
+	return true, 0
+}
+
 type accountFixture struct {
 	registrar    *registrarStub
 	signIn       *signInStub
