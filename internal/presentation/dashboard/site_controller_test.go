@@ -191,10 +191,7 @@ func TestSitePages_UnexpectedError_500(t *testing.T) {
 		sites, dependencies := siteFixture()
 		testCase.breakIt(sites, dependencies)
 
-		response := getPage(newTestHandler(*dependencies), testCase.path, true)
-		if testCase.method == "POST" {
-			response = postForm(newTestHandler(*dependencies), testCase.path, url.Values{}, true)
-		}
+		response := sendAs(newTestHandler(*dependencies), testCase.method, testCase.path, true)
 
 		if response.Code != http.StatusInternalServerError {
 			t.Errorf("%s: %d", name, response.Code)

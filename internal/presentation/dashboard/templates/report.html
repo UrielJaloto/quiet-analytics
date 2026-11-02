@@ -1,0 +1,30 @@
+{{template "head"}}{{template "nav" .}}
+<main>
+<h1>{{.Data.Domain}}</h1>
+<p>{{if .Data.HasData}}{{.Data.Realtime}} current visitors · {{end}}<a href="/{{.Data.Domain}}/settings">Settings</a></p>
+<nav class="periods">
+{{range .Data.Periods}}<a href="{{.Link}}"{{if .Active}} class="active"{{end}}>{{.Label}}</a>
+{{end}}</nav>
+<form method="get" class="inline">
+<input type="hidden" name="period" value="custom">
+<label>From<input type="date" name="from" value="{{.Data.From}}"></label>
+<label>To<input type="date" name="to" value="{{.Data.To}}"></label>
+<button type="submit">Apply</button>
+</form>
+{{if .Data.Chips}}<p class="chips">{{range .Data.Chips}}<a class="chip" href="{{.Link}}">{{.Label}} ×</a> {{end}}</p>{{end}}
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+{{if .Data.HasData}}<section class="cards">
+{{range .Data.Cards}}<div class="card"><div>{{.Label}}</div><div class="value">{{.Value}}</div><div class="change">{{.Change}}</div></div>
+{{end}}</section>
+<div class="chart">{{.Data.Chart}}</div>
+<section class="tables">
+{{range .Data.Tables}}<table>
+<thead><tr><th>{{.Title}}</th><th class="number">Visitors</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><a href="{{.Link}}">{{.Value}}</a></td><td class="number">{{.Visitors}}</td></tr>
+{{else}}<tr><td colspan="2">No data</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}</section>{{end}}
+</main>
+{{template "footer"}}

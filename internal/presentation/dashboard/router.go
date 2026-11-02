@@ -18,6 +18,7 @@ type Dependencies struct {
 	Invitations Invitations
 	Sites       Sites
 	Teams       Teams
+	Reports     Reports
 	LoginEmail  middleware.Limiter
 	LoginIP     middleware.Limiter
 	Pingers     []Pinger
@@ -88,6 +89,8 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sites", requireViewer(sites.List))
 	mux.HandleFunc("GET /sites/new", requireViewer(sites.NewForm))
 	mux.HandleFunc("POST /sites/new", requireViewer(sites.Create))
+	reports := &ReportController{Dashboard: d}
+	mux.HandleFunc("GET /{domain}", requireViewer(reports.Show))
 	mux.HandleFunc("/{domain}/{section}", requireViewer(d.siteSection(map[string]http.HandlerFunc{
 		"GET settings": sites.Settings,
 		"POST delete":  sites.Delete,

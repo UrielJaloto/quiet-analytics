@@ -195,10 +195,7 @@ func TestAccountPages_UnexpectedError_500(t *testing.T) {
 		fixture := newAccountFixture()
 		testCase.breakIt(fixture)
 
-		var response = getPage(fixture.handler(), testCase.path, testCase.signedIn)
-		if testCase.method == "POST" {
-			response = postForm(fixture.handler(), testCase.path, signupForm(), testCase.signedIn)
-		}
+		response := sendAs(fixture.handler(), testCase.method, testCase.path, testCase.signedIn)
 
 		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "something went wrong") {
 			t.Errorf("%s: %d", name, response.Code)

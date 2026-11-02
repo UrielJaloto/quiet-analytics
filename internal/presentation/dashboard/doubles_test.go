@@ -92,3 +92,10 @@ func postForm(handler http.Handler, path string, form url.Values, signedIn bool)
 	}
 	return request{method: "POST", path: path, form: form, signedIn: signedIn}.send(handler)
 }
+
+func sendAs(handler http.Handler, method, path string, signedIn bool) *httptest.ResponseRecorder {
+	if method == http.MethodPost {
+		return postForm(handler, path, url.Values{}, signedIn)
+	}
+	return getPage(handler, path, signedIn)
+}
