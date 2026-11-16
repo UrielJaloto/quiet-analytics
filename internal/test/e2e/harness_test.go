@@ -432,11 +432,12 @@ func fetch(t *testing.T, target string) response {
 }
 
 type browser struct {
-	t      *testing.T
-	base   string
-	client *http.Client
-	csrf   string
-	jar    *cookiejar.Jar
+	t            *testing.T
+	base         string
+	client       *http.Client
+	csrf         string
+	jar          *cookiejar.Jar
+	forwardedFor string
 }
 
 func newBrowser(t *testing.T, base string) *browser {
@@ -444,6 +445,14 @@ func newBrowser(t *testing.T, base string) *browser {
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &browser{t: t, base: base, client: client, jar: jar}
+}
+
+func (b *browser) send(request *http.Request) response {
+	b.t.Helper()
+	if b.forwardedFor != "" {
+		request.Header.Set("X-Forwarded-For", b.forwardedFor)
+	}
+	return b.remember(do(b.t, b.client, request))
 }
 
 func (b *browser) remember(r response) response {
@@ -456,7 +465,7 @@ func (b *browser) remember(r response) response {
 func (b *browser) get(path string) response {
 	b.t.Helper()
 	request, _ := http.NewRequest(http.MethodGet, b.base+path, nil)
-	return b.remember(do(b.t, b.client, request))
+	return b.send(request)
 }
 
 func (b *browser) postForm(path string, values url.Values) response {
@@ -471,7 +480,7 @@ func (b *browser) postRaw(path string, values url.Values) response {
 	b.t.Helper()
 	request, _ := http.NewRequest(http.MethodPost, b.base+path, strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return b.remember(do(b.t, b.client, request))
+	return b.send(request)
 }
 
 func (b *browser) signUp(email string) {
