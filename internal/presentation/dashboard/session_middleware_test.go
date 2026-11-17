@@ -155,3 +155,37 @@ func TestParseHost(t *testing.T) {
 		t.Error("hostOf should return the host, or nothing for a bad URL")
 	}
 }
+
+func TestFormLimit(t *testing.T) {
+	dashboard, _ := probeDashboard(signedInDependencies())
+	handler := dashboard.formLimit(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.PostFormValue("name") == "" && request.Method == http.MethodPost {
+			writer.WriteHeader(http.StatusTeapot)
+			return
+		}
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	cases := []struct {
+		name   string
+		method string
+		body   string
+		want   int
+		says   string
+	}{
+		{"get passes", http.MethodGet, "", http.StatusNoContent, ""},
+		{"form at the limit", http.MethodPost, "name=" + strings.Repeat("a", formBodyLimit-len("name=")), http.StatusNoContent, ""},
+		{"form over the limit", http.MethodPost, "name=" + strings.Repeat("a", formBodyLimit), http.StatusRequestEntityTooLarge, "form too large"},
+		{"malformed form", http.MethodPost, "name=%zz", http.StatusBadRequest, "invalid form"},
+	}
+	for _, testCase := range cases {
+		request := httptest.NewRequest(testCase.method, "/sites/new", strings.NewReader(testCase.body))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		writer := httptest.NewRecorder()
+
+		handler.ServeHTTP(writer, request)
+
+		if writer.Code != testCase.want || !strings.Contains(writer.Body.String(), testCase.says) {
+			t.Errorf("%s: status %d, want %d with %q", testCase.name, writer.Code, testCase.want, testCase.says)
+		}
+	}
+}

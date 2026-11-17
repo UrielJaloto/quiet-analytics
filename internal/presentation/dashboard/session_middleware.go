@@ -13,10 +13,13 @@ import (
 )
 
 const (
-	sessionCookie      = "quiet_session"
-	sessionLifetime    = 30 * 24 * 60 * 60
-	csrfField          = "csrf_token"
-	messageInvalidCSRF = "invalid form token"
+	sessionCookie       = "quiet_session"
+	sessionLifetime     = 30 * 24 * 60 * 60
+	csrfField           = "csrf_token"
+	messageInvalidCSRF  = "invalid form token"
+	messageFormTooLarge = "form too large"
+	messageInvalidForm  = "invalid form"
+	formBodyLimit       = 64 << 10
 )
 
 type Authenticator interface {
@@ -48,6 +51,25 @@ func (d *Dashboard) session(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(writer, request.WithContext(context.WithValue(request.Context(), viewerKey{}, viewer)))
+	})
+}
+
+func (d *Dashboard) formLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			next.ServeHTTP(writer, request)
+			return
+		}
+		request.Body = http.MaxBytesReader(writer, request.Body, formBodyLimit)
+		if err := request.ParseForm(); err != nil {
+			if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+				d.render(writer, request, http.StatusRequestEntityTooLarge, errorPage, messageFormTooLarge)
+				return
+			}
+			d.render(writer, request, http.StatusBadRequest, errorPage, messageInvalidForm)
+			return
+		}
+		next.ServeHTTP(writer, request)
 	})
 }
 

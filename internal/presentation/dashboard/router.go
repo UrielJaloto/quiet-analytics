@@ -56,7 +56,7 @@ func New(dependencies Dependencies, options Options, wrap RouterMiddleware) http
 	dashboard := &Dashboard{renderer: pages, dependencies: dependencies, opts: options, baseHost: parseHost(options.BaseURL), log: log}
 	mux := http.NewServeMux()
 	dashboard.routes(mux)
-	app := middleware.Chain(mux, dashboard.session, dashboard.csrf)
+	app := middleware.Chain(mux, dashboard.formLimit, dashboard.session, dashboard.csrf)
 	root := http.NewServeMux()
 	for _, pattern := range dependencies.StatsRoutes {
 		root.Handle(pattern, dependencies.Stats)
