@@ -29,7 +29,7 @@ services:
         soft: 262144
         hard: 262144
     healthcheck:
-      test: ["CMD", "clickhouse-client", "--user", "quiet", "--password", "quiet", "-q", "SELECT 1"]
+      test: ["CMD-SHELL", "clickhouse-client --host \"$$(hostname)\" --user quiet --password quiet -q 'SELECT 1'"]
       interval: 2s
       retries: 60
 
@@ -53,3 +53,61 @@ services:
       test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy"]
       interval: 2s
       retries: 60
+
+  migrate:
+    profiles: ["app"]
+    build: ..
+    image: quiet:dev
+    command: ["migrate"]
+    environment: &quiet-env
+      QUIET_DATABASE_URL: postgres://quiet:quiet@postgres:5432/quiet?sslmode=disable
+      QUIET_CLICKHOUSE_URL: clickhouse://quiet:quiet@clickhouse:9000/quiet
+      QUIET_KAFKA_BROKERS: redpanda:29092
+      QUIET_COLLECTOR_ADDR: :8081
+      QUIET_API_ADDR: :8080
+      QUIET_METRICS_ADDR: :9090
+      QUIET_BASE_URL: http://localhost:8080
+      QUIET_COLLECTOR_URL: http://localhost:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+
+  quiet:
+    profiles: ["app"]
+    image: quiet:dev
+    environment: *quiet-env
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  prometheus:
+    profiles: ["app"]
+    image: prom/prometheus:v3.7.3
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9091:9090"
+    depends_on:
+      - quiet
+
+  grafana:
+    profiles: ["app"]
+    image: grafana/grafana:12.2.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus

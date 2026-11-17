@@ -1,0 +1,10 @@
+.git
+cover
+bin
+*.out
+*.test
+env
+packages
+docs
+README.md
+*.exe
