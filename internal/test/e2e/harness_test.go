@@ -71,7 +71,33 @@ func runSuite(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, "preparing the e2e suite:", err)
 		return 1
 	}
-	return m.Run()
+	code := m.Run()
+	if err := mergeCoverage(coverDirectory, os.Getenv("QUIET_E2E_COVERDIR")); err != nil {
+		fmt.Fprintln(os.Stderr, "merging process coverage:", err)
+		return 1
+	}
+	return code
+}
+
+func mergeCoverage(runs, target string) error {
+	if target == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(runs)
+	if err != nil {
+		return err
+	}
+	inputs := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		inputs = append(inputs, filepath.Join(runs, entry.Name()))
+	}
+	if len(inputs) == 0 {
+		return nil
+	}
+	if output, err := exec.Command("go", "tool", "covdata", "merge", "-i="+strings.Join(inputs, ","), "-o="+target).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w\n%s", err, output)
+	}
+	return nil
 }
 
 func prepareSuite(directory string) (func(), error) {
@@ -81,12 +107,12 @@ func prepareSuite(directory string) (func(), error) {
 			cleanups[index]()
 		}
 	}
-	coverDirectory = readEnvironment("QUIET_E2E_COVERDIR", filepath.Join(directory, "cover"))
+	coverDirectory = filepath.Join(directory, "cover")
 	if err := os.MkdirAll(coverDirectory, 0o755); err != nil {
 		return cleanup, err
 	}
 	binary = filepath.Join(directory, executableName("quiet"))
-	if output, err := exec.Command("go", "build", "-cover", "-coverpkg="+modulePattern, "-o", binary, binaryPackage).CombinedOutput(); err != nil {
+	if output, err := exec.Command("go", "build", "-cover", "-covermode=atomic", "-coverpkg="+modulePattern, "-o", binary, binaryPackage).CombinedOutput(); err != nil {
 		return cleanup, fmt.Errorf("build quiet: %w\n%s", err, output)
 	}
 	var drop func()
@@ -225,8 +251,16 @@ type result struct {
 
 func quietCommand(ctx context.Context, environment []string, arguments ...string) *exec.Cmd {
 	command := exec.CommandContext(ctx, binary, arguments...)
-	command.Env = append(append(os.Environ(), "GOCOVERDIR="+coverDirectory), environment...)
+	command.Env = append(append(os.Environ(), "GOCOVERDIR="+processCoverDirectory()), environment...)
 	return command
+}
+
+func processCoverDirectory() string {
+	directory, err := os.MkdirTemp(coverDirectory, "run-")
+	if err != nil {
+		return coverDirectory
+	}
+	return directory
 }
 
 func runQuiet(environment []string, arguments ...string) result {
@@ -288,7 +322,7 @@ func stackEnvironment(t *testing.T, extraEnvironment ...string) []string {
 		"QUIET_ENRICH_FLUSH_INTERVAL=200ms",
 		"QUIET_GEOIP_PATH="+os.Getenv("QUIET_TEST_GEOIP_PATH"),
 		"QUIET_TRUSTED_PROXIES=127.0.0.1/32,::1/128",
-		"QUIET_SHUTDOWN_TIMEOUT=5s",
+		"QUIET_SHUTDOWN_TIMEOUT=10s",
 	)
 	return append(environment, extraEnvironment...)
 }
@@ -372,6 +406,7 @@ func contains(values []string, want string) bool {
 func (s *stack) stop(t *testing.T) int {
 	t.Helper()
 	s.stopped = true
+	http.DefaultTransport.(*http.Transport).CloseIdleConnections()
 	if err := procstop.Stop(s.cmd.Process); err != nil {
 		t.Errorf("stop quiet: %v", err)
 		s.cmd.Process.Kill()

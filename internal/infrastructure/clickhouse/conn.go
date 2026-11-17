@@ -15,7 +15,9 @@ const (
 	dialTimeout  = 5 * time.Second
 )
 
-func Open(ctx context.Context, dsn string) (driver.Conn, error) {
+type Conn = driver.Conn
+
+func Open(ctx context.Context, dsn string) (Conn, error) {
 	options, err := clickhouse.ParseDSN(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse clickhouse url: %w", err)

@@ -14,7 +14,6 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
@@ -137,7 +136,7 @@ type process struct {
 	clock      systemclock.Clock
 	ids        *identifier.Generator
 	pool       *pgxpool.Pool
-	connection driver.Conn
+	connection clickhouse.Conn
 	geo        *geoip.Database
 	publisher  *kafka.EventPublisher
 	consumer   *kafka.EventConsumer

@@ -54,12 +54,38 @@ func runTests(m *testing.M) int {
 	}
 	defer os.RemoveAll(directory)
 	binaryDirectory = directory
-	coverDirectory = readEnvironment("QUIET_E2E_COVERDIR", filepath.Join(directory, "cover"))
+	coverDirectory = filepath.Join(directory, "cover")
 	if err := os.MkdirAll(coverDirectory, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, "creating coverage directory:", err)
 		return 1
 	}
-	return m.Run()
+	code := m.Run()
+	if err := mergeCoverage(coverDirectory, os.Getenv("QUIET_E2E_COVERDIR")); err != nil {
+		fmt.Fprintln(os.Stderr, "merging process coverage:", err)
+		return 1
+	}
+	return code
+}
+
+func mergeCoverage(runs, target string) error {
+	if target == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(runs)
+	if err != nil {
+		return err
+	}
+	inputs := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		inputs = append(inputs, filepath.Join(runs, entry.Name()))
+	}
+	if len(inputs) == 0 {
+		return nil
+	}
+	if output, err := exec.Command("go", "tool", "covdata", "merge", "-i="+strings.Join(inputs, ","), "-o="+target).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w\n%s", err, output)
+	}
+	return nil
 }
 
 func TestMain_Version(t *testing.T) {
@@ -303,7 +329,7 @@ func buildBinary(t *testing.T, name string, flags ...string) string {
 	if _, err := os.Stat(path); err == nil {
 		return path
 	}
-	arguments := append([]string{"build", "-cover", "-coverpkg=" + modulePattern, "-o", path}, flags...)
+	arguments := append([]string{"build", "-cover", "-covermode=atomic", "-coverpkg=" + modulePattern, "-o", path}, flags...)
 	build := exec.Command("go", append(arguments, ".")...)
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building quiet: %v\n%s", err, output)
@@ -320,8 +346,16 @@ func executableName(name string) string {
 
 func command(ctx context.Context, binary string, environment []string, arguments ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, binary, arguments...)
-	cmd.Env = append(append(os.Environ(), "GOCOVERDIR="+coverDirectory), environment...)
+	cmd.Env = append(append(os.Environ(), "GOCOVERDIR="+processCoverDirectory()), environment...)
 	return cmd
+}
+
+func processCoverDirectory() string {
+	directory, err := os.MkdirTemp(coverDirectory, "run-")
+	if err != nil {
+		return coverDirectory
+	}
+	return directory
 }
 
 func runBinary(t *testing.T, binary string, environment []string, arguments ...string) result {

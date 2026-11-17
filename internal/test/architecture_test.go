@@ -77,6 +77,11 @@ var thirdPartyAllowedIn = map[string][]string{
 	"go.opentelemetry.io/otel":            {"internal/infrastructure/tracing", "internal/infrastructure/clickhouse", "internal/infrastructure/kafka", "cmd/quiet"},
 }
 
+var thirdPartyAllowedInTests = map[string][]string{
+	"github.com/jackc/pgx":     {"cmd/quiet", "internal/test/e2e"},
+	"github.com/twmb/franz-go": {"cmd/quiet", "internal/test/e2e"},
+}
+
 var domainStdlib = []string{
 	"errors", "fmt", "strings", "strconv", "time", "math", "regexp", "slices", "unicode", "unicode/utf8",
 	"net/mail", "net/url", "net/netip", "crypto/sha256", "encoding/binary", "encoding/hex", "encoding/base64",
@@ -238,6 +243,17 @@ func TestRules_SyntheticImports(t *testing.T) {
 			rule:     thirdPartyViolations,
 			packages: []packageImports{{Path: "cmd/quiet", TestImports: []string{"github.com/stretchr/testify/assert"}}},
 			wants:    []string{"cmd/quiet imports github.com/stretchr/testify/assert: third-party module not allowed here"},
+		},
+		{
+			name:     "ThirdParty_StoreClientInEndToEndTest_Passes",
+			rule:     thirdPartyViolations,
+			packages: []packageImports{{Path: "internal/test/e2e", TestImports: []string{"github.com/jackc/pgx/v5", "github.com/twmb/franz-go/pkg/kgo"}}},
+		},
+		{
+			name:     "ThirdParty_TestOnlyModuleInProductionCode_Reports",
+			rule:     thirdPartyViolations,
+			packages: []packageImports{imports("cmd/quiet", "github.com/twmb/franz-go/pkg/kgo")},
+			wants:    []string{"cmd/quiet imports github.com/twmb/franz-go/pkg/kgo: third-party module not allowed here"},
 		},
 		{
 			name:     "ThirdParty_AllowedPackage_Passes",
@@ -422,7 +438,10 @@ func isAllowedInDomain(imported string) bool {
 
 func thirdPartyViolations(packages []packageImports) []string {
 	return collect(packages, func(pkg packageImports, class packageClass, imported string) string {
-		if !isThirdParty(imported) || isThirdPartyAllowed(pkg.Path, imported) {
+		if !isThirdParty(imported) || isThirdPartyAllowed(thirdPartyAllowedIn, pkg.Path, imported) {
+			return ""
+		}
+		if pkg.importsOnlyInTests(imported) && isThirdPartyAllowed(thirdPartyAllowedInTests, pkg.Path, imported) {
 			return ""
 		}
 		return "third-party module not allowed here"
@@ -435,8 +454,12 @@ func isThirdParty(imported string) bool {
 	return strings.Contains(first, ".") && !isModule
 }
 
-func isThirdPartyAllowed(packagePath, imported string) bool {
-	for prefix, allowed := range thirdPartyAllowedIn {
+func (p packageImports) importsOnlyInTests(imported string) bool {
+	return slices.Contains(p.TestImports, imported) && !slices.Contains(p.Imports, imported)
+}
+
+func isThirdPartyAllowed(rules map[string][]string, packagePath, imported string) bool {
+	for prefix, allowed := range rules {
 		matchesPrefix := imported == prefix || strings.HasPrefix(imported, prefix+"/")
 		if matchesPrefix && slices.Contains(allowed, packagePath) {
 			return true
