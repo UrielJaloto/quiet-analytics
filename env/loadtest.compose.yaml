@@ -1,0 +1,10 @@
+include:
+  - compose.yaml
+
+services:
+  quiet:
+    profiles: ["app"]
+    image: quiet:dev
+    environment:
+      QUIET_TRUSTED_PROXIES: 0.0.0.0/0,::/0
+      QUIET_ENRICH_BATCH_SIZE: "5000"
