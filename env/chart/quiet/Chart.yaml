@@ -1,0 +1,6 @@
+apiVersion: v2
+name: quiet
+description: Privacy-first web analytics with the collector, enricher and api roles as separate Deployments.
+type: application
+version: 1.0.0
+appVersion: 1.0.0

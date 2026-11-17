@@ -1,0 +1,1 @@
+{{ include "quiet.deployment" (dict "root" . "role" "enricher" "livenessPath" "/metrics" "livenessPort" "metrics") }}

@@ -1,0 +1,75 @@
+image:
+  repository: ghcr.io/urieljaloto/quiet-analytics
+  tag: ""
+  pullPolicy: IfNotPresent
+
+shutdownTimeoutSeconds: 15
+
+config:
+  QUIET_BASE_URL: https://analytics.example.com
+  QUIET_COLLECTOR_URL: https://collect.example.com
+  QUIET_KAFKA_BROKERS: redpanda:9092
+  QUIET_KAFKA_TOPIC: events.raw
+  QUIET_KAFKA_GROUP: quiet-enricher
+  QUIET_KAFKA_PARTITIONS: "6"
+  QUIET_ENRICH_BATCH_SIZE: "1000"
+  QUIET_ENRICH_FLUSH_INTERVAL: 2s
+  QUIET_GEOIP_PATH: ""
+  QUIET_TRUSTED_PROXIES: ""
+  QUIET_REGISTRATION: open
+  QUIET_SMTP_HOST: ""
+  QUIET_SMTP_PORT: "587"
+  QUIET_SMTP_USERNAME: ""
+  QUIET_SMTP_FROM: quiet-analytics <noreply@example.com>
+  QUIET_LOG_LEVEL: info
+  QUIET_OTLP_ENDPOINT: ""
+  QUIET_TRACE_RATIO: "0.05"
+
+secrets:
+  databaseURL: ""
+  clickHouseURL: ""
+  smtpPassword: ""
+
+existingSecret: ""
+
+collector:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+enricher:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 200m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+api:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+migrate:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+ingress:
+  enabled: false
+  className: ""
+  apiHost: analytics.example.com
+  collectorHost: collect.example.com
+  tls: []
