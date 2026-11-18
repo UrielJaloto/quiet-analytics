@@ -2,6 +2,7 @@ package smtpmail
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -16,7 +17,10 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/token"
 )
 
-const lineBreak = "\r\n"
+const (
+	lineBreak   = "\r\n"
+	sendTimeout = 10 * time.Second
+)
 
 var ErrHeaderInjection = errors.New("invalid mail header")
 
@@ -41,7 +45,7 @@ type message struct {
 }
 
 func New(s Settings) *Mailer {
-	return &Mailer{settings: s, send: smtp.SendMail}
+	return &Mailer{settings: s, send: transport{timeout: sendTimeout}.send}
 }
 
 func (m *Mailer) CanSend() bool {
@@ -111,4 +115,59 @@ func (m *Mailer) encode(message message) ([]byte, error) {
 	}
 	encoded.WriteString(lineBreak + strings.Join(message.body, lineBreak) + lineBreak)
 	return []byte(encoded.String()), nil
+}
+
+type transport struct {
+	timeout time.Duration
+}
+
+func (t transport) send(addr string, authentication smtp.Auth, from string, to []string, message []byte) error {
+	connection, err := (&net.Dialer{Timeout: t.timeout}).Dial("tcp", addr)
+	if err != nil {
+		return err
+	}
+	connection.SetDeadline(time.Now().Add(t.timeout))
+	host, _, _ := net.SplitHostPort(addr)
+	client, err := smtp.NewClient(connection, host)
+	if err != nil {
+		connection.Close()
+		return err
+	}
+	defer client.Close()
+	if err := secure(client, host, authentication); err != nil {
+		return err
+	}
+	return transfer(client, from, to, message)
+}
+
+func secure(client *smtp.Client, host string, authentication smtp.Auth) error {
+	if supported, _ := client.Extension("STARTTLS"); supported {
+		if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+			return err
+		}
+	}
+	if authentication == nil {
+		return nil
+	}
+	return client.Auth(authentication)
+}
+
+func transfer(client *smtp.Client, from string, to []string, message []byte) error {
+	if err := client.Mail(from); err != nil {
+		return err
+	}
+	for _, recipient := range to {
+		if err := client.Rcpt(recipient); err != nil {
+			return err
+		}
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return err
+	}
+	_, writeErr := writer.Write(message)
+	if err := errors.Join(writeErr, writer.Close()); err != nil {
+		return err
+	}
+	return client.Quit()
 }
