@@ -203,3 +203,21 @@ func TestCreatePool_InvalidPoolSize_ReturnsErr(t *testing.T) {
 		t.Errorf("openPool = %v, %v; want an error for a pool without connections", pool, err)
 	}
 }
+
+func TestNewPool_ConnectTimeout(t *testing.T) {
+	database := newTestDatabase(t)
+	cases := map[string]time.Duration{database: 10 * time.Second, database + "&connect_timeout=3": 3 * time.Second}
+	for databaseURL, want := range cases {
+		pool, err := Connect(context.Background(), databaseURL, nil)
+		if err != nil {
+			t.Fatalf("Connect = %v", err)
+		}
+
+		got := pool.Config().ConnConfig.ConnectTimeout
+		pool.Close()
+
+		if got != want {
+			t.Errorf("connect timeout = %s, want %s", got, want)
+		}
+	}
+}

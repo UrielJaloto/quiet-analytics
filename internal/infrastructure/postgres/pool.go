@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 const (
 	maximumConnections = 20
+	connectTimeout     = 10 * time.Second
 	pingTimeout        = 5 * time.Second
 )
 
@@ -20,6 +22,7 @@ func Connect(ctx context.Context, databaseURL string, tracer pgx.QueryTracer) (*
 		return nil, fmt.Errorf("parse database url: %w", err)
 	}
 	poolConfig.MaxConns = maximumConnections
+	poolConfig.ConnConfig.ConnectTimeout = cmp.Or(poolConfig.ConnConfig.ConnectTimeout, connectTimeout)
 	if tracer != nil {
 		poolConfig.ConnConfig.Tracer = tracer
 	}
