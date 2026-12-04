@@ -13,8 +13,6 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/event"
 )
 
-const shutdownFlushTimeout = 10 * time.Second
-
 var ErrNoBrokers = errors.New("no kafka brokers configured")
 
 type BatchHandler interface {
@@ -27,6 +25,7 @@ type ConsumerConfig struct {
 	Group         string
 	BatchSize     int
 	FlushInterval time.Duration
+	BatchTimeout  time.Duration
 	OnRevoked     func()
 	OnInvalid     func(error)
 }
@@ -108,6 +107,8 @@ func (c *EventConsumer) add(pending *pendingBatch, record *kgo.Record) {
 }
 
 func (c *EventConsumer) process(ctx context.Context, handler BatchHandler, pending *pendingBatch) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.cfg.BatchTimeout)
+	defer cancel()
 	ctx, span := c.tracer.Start(ctx, "kafka.process_batch", trace.WithAttributes(attribute.Int("batch.size", len(pending.events))))
 	defer span.End()
 	if err := handler.Enrich(ctx, pending.events); err != nil {
@@ -124,9 +125,7 @@ func (c *EventConsumer) flushOnShutdown(handler BatchHandler, pending *pendingBa
 	if len(pending.records) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownFlushTimeout)
-	defer cancel()
-	return c.process(ctx, handler, pending)
+	return c.process(context.Background(), handler, pending)
 }
 
 func (p pendingBatch) due(size int, now time.Time) bool {

@@ -64,6 +64,7 @@ const (
 	directoryRefresh     = 30 * time.Second
 	saltForgetInterval   = time.Hour
 	sessionSweepInterval = time.Minute
+	enrichBatchTimeout   = 10 * time.Second
 )
 
 var version = "dev"
@@ -247,8 +248,9 @@ func (p *process) openConsumer() error {
 	consumer, err := kafka.NewEventConsumer(kafka.ConsumerConfig{
 		Brokers: p.cfg.KafkaBrokers, Topic: p.cfg.KafkaTopic, Group: p.cfg.KafkaGroup,
 		BatchSize: p.cfg.EnrichBatchSize, FlushInterval: p.cfg.EnrichFlushInterval,
-		OnRevoked: p.sessions.Clear,
-		OnInvalid: func(err error) { p.log.Warn("invalid record", slog.String("error", err.Error())) },
+		BatchTimeout: enrichBatchTimeout,
+		OnRevoked:    p.sessions.Clear,
+		OnInvalid:    func(err error) { p.log.Warn("invalid record", slog.String("error", err.Error())) },
 	}, p.tracer)
 	p.consumer = consumer
 	return p.keep(err, func() { consumer.Close() })

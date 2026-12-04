@@ -82,7 +82,8 @@ func (r runningConsumer) stop(t *testing.T) error {
 func consumerConfig(topic, group string, size int, interval time.Duration) ConsumerConfig {
 	return ConsumerConfig{
 		Brokers: testBrokers(), Topic: topic, Group: group, BatchSize: size, FlushInterval: interval,
-		OnRevoked: func() {}, OnInvalid: func(error) {},
+		BatchTimeout: 10 * time.Second,
+		OnRevoked:    func() {}, OnInvalid: func(error) {},
 	}
 }
 
@@ -239,11 +240,12 @@ func TestRun_ShutdownFlushes(t *testing.T) {
 	expectNothingRedelivered(t, topic, group)
 }
 
-func TestRun_CommitFails_ReturnsErr(t *testing.T) {
+func TestRun_CancelDuringBatch_CommitsIt(t *testing.T) {
 	topic := newTestTopic(t, 1)
+	group := uniqueName(t)
 	produceEvents(t, topic, 1)
 	spy := newBatchSpy()
-	consumer, err := NewEventConsumer(consumerConfig(topic, uniqueName(t), 1, time.Second), testTracer)
+	consumer, err := NewEventConsumer(consumerConfig(topic, group, 1, time.Second), testTracer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +253,27 @@ func TestRun_CommitFails_ReturnsErr(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	spy.onCall = cancel
 
-	err = consumer.Run(ctx, spy)
+	if err := consumer.Run(ctx, spy); err != nil {
+		t.Fatalf("Run = %v, want nil", err)
+	}
+
+	expectNothingRedelivered(t, topic, group)
+}
+
+func TestRun_CommitFails_ReturnsErr(t *testing.T) {
+	topic := newTestTopic(t, 1)
+	produceEvents(t, topic, 1)
+	spy := newBatchSpy()
+	settings := consumerConfig(topic, uniqueName(t), 1, time.Second)
+	settings.BatchTimeout = 50 * time.Millisecond
+	consumer, err := NewEventConsumer(settings, testTracer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(consumer.Close)
+	spy.onCall = func() { time.Sleep(4 * settings.BatchTimeout) }
+
+	err = consumer.Run(context.Background(), spy)
 
 	if err == nil || !strings.HasPrefix(err.Error(), "commit offsets: ") {
 		t.Errorf("Run = %v, want a commit offsets error", err)
