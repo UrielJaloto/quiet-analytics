@@ -1,6 +1,7 @@
 package procstop
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -15,6 +16,9 @@ func Configure(command *exec.Cmd) {
 }
 
 func Stop(process *os.Process) error {
+	if err := process.Signal(syscall.Signal(0)); !errors.Is(err, syscall.EWINDOWS) {
+		return err
+	}
 	if succeeded, _, err := generateConsoleCtrlEvent.Call(ctrlBreakEvent, uintptr(process.Pid)); succeeded == 0 {
 		return err
 	}
