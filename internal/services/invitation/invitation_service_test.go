@@ -15,7 +15,7 @@ import (
 var (
 	invitedAt  = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	expiresAt  = time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
-	firstToken = token.New([token.Size]byte{1})
+	firstToken = token.NewToken([token.Size]byte{1})
 	ana        = team.Membership{TeamID: "t1", TeamName: "Acme", UserID: "u1", Email: "ana@example.com", Role: team.Admin}
 	bia        = team.Membership{TeamID: "t1", TeamName: "Acme", UserID: "u2", Email: "bia@example.com", Role: team.Viewer}
 	pendingBia = team.Invitation{
@@ -235,7 +235,7 @@ func TestFind_Malformed_ReturnsNotFound(t *testing.T) {
 func TestFind_Unknown_ReturnsNotFound(t *testing.T) {
 	fixture := newFixture()
 
-	_, err := fixture.service.Find(context.Background(), token.New([token.Size]byte{9}).String())
+	_, err := fixture.service.Find(context.Background(), token.NewToken([token.Size]byte{9}).String())
 
 	if err != team.ErrInvitationNotFound {
 		t.Errorf("Find = %v, want ErrInvitationNotFound as is", err)
@@ -291,7 +291,7 @@ func TestAccept_AlreadyMember_ReturnsAlreadyMember(t *testing.T) {
 func TestInvitationService_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		call        func(s *InvitationService) error
 		wantMessage string
 	}{
@@ -308,11 +308,11 @@ func TestInvitationService_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := testCase.call(setup.service)
+			err := testCase.call(fixture.service)
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("error = %v, want %q", err, testCase.wantMessage)

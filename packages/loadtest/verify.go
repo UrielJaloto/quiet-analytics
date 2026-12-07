@@ -48,8 +48,8 @@ func (c statsClient) totals(ctx context.Context) (totals, error) {
 	return totals{pageviews: decoded.Results["pageviews"].Value, visitors: decoded.Results["visitors"].Value}, nil
 }
 
-func verify(ctx context.Context, stats statsClient, r results, settle time.Duration) error {
-	want := totals{pageviews: r.acceptedTotal(), visitors: len(r.accepted)}
+func verify(ctx context.Context, stats statsClient, found results, settle time.Duration) error {
+	want := totals{pageviews: found.acceptedTotal(), visitors: len(found.accepted)}
 	deadline := time.Now().Add(settle)
 	var got totals
 	for {

@@ -19,7 +19,7 @@ const (
 var (
 	ana       = account.User{ID: "u1", Email: "ana@example.com", PasswordHash: storedHash}
 	resetAt   = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	resetLink = token.New([token.Size]byte{9})
+	resetLink = token.NewToken([token.Size]byte{9})
 )
 
 type fixture struct {
@@ -119,7 +119,7 @@ func TestChangePassword_UnknownUser_ReturnsErrUserNotFound(t *testing.T) {
 func TestChangePassword_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 	}{
 		{name: "find", breakStep: func(setup fixture, cause error) { setup.users.findErr = cause }, wantMessage: "find user: x"},
@@ -129,11 +129,11 @@ func TestChangePassword_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := setup.service.ChangePassword(context.Background(), change())
+			err := fixture.service.ChangePassword(context.Background(), change())
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("ChangePassword error = %v, want %q", err, testCase.wantMessage)
@@ -187,7 +187,7 @@ func TestResetPassword_UsedOrExpired_ReturnsNotFound(t *testing.T) {
 func TestResetPassword_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 		wantRedeems int
 	}{
@@ -196,14 +196,14 @@ func TestResetPassword_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := setup.service.ResetPassword(context.Background(), PasswordReset{Token: resetLink.String(), Password: newPassword})
+			err := fixture.service.ResetPassword(context.Background(), PasswordReset{Token: resetLink.String(), Password: newPassword})
 
-			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || len(setup.users.redeemed) != testCase.wantRedeems {
-				t.Errorf("ResetPassword = %v after %d redeems; want %q after %d", err, len(setup.users.redeemed), testCase.wantMessage, testCase.wantRedeems)
+			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || len(fixture.users.redeemed) != testCase.wantRedeems {
+				t.Errorf("ResetPassword = %v after %d redeems; want %q after %d", err, len(fixture.users.redeemed), testCase.wantMessage, testCase.wantRedeems)
 			}
 		})
 	}

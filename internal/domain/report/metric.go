@@ -8,12 +8,12 @@ import (
 )
 
 const (
-	Visitors      Metric = "visitors"
-	Pageviews     Metric = "pageviews"
-	Visits        Metric = "visits"
-	BounceRate    Metric = "bounce_rate"
-	VisitDuration Metric = "visit_duration"
-	Events        Metric = "events"
+	Visitors      = "visitors"
+	Pageviews     = "pageviews"
+	Visits        = "visits"
+	BounceRate    = "bounce_rate"
+	VisitDuration = "visit_duration"
+	Events        = "events"
 )
 
 const (
@@ -24,28 +24,26 @@ const (
 
 var ErrInvalidMetric = errors.New("invalid metric")
 
-type Metric string
-
-var metricValues = map[Metric]func(Totals) int64{
-	Visitors:      func(t Totals) int64 { return t.Visitors },
-	Pageviews:     func(t Totals) int64 { return t.Pageviews },
-	Visits:        func(t Totals) int64 { return t.Visits },
+var metricValues = map[string]func(Totals) int64{
+	Visitors:      func(totals Totals) int64 { return totals.Visitors },
+	Pageviews:     func(totals Totals) int64 { return totals.Pageviews },
+	Visits:        func(totals Totals) int64 { return totals.Visits },
 	BounceRate:    Totals.BounceRate,
 	VisitDuration: Totals.VisitDuration,
-	Events:        func(t Totals) int64 { return t.Events },
+	Events:        func(totals Totals) int64 { return totals.Events },
 }
 
-func DefaultMetrics() []Metric {
-	return []Metric{Visitors, Pageviews, Visits, BounceRate, VisitDuration}
+func DefaultMetrics() []string {
+	return []string{Visitors, Pageviews, Visits, BounceRate, VisitDuration}
 }
 
-func ParseMetrics(text string) ([]Metric, error) {
+func ParseMetrics(text string) ([]string, error) {
 	if text == "" {
 		return DefaultMetrics(), nil
 	}
-	var metrics []Metric
+	var metrics []string
 	for _, item := range strings.Split(text, metricsSeparator) {
-		metric := Metric(strings.TrimSpace(item))
+		metric := strings.TrimSpace(item)
 		if _, isKnown := metricValues[metric]; !isKnown {
 			return nil, ErrInvalidMetric
 		}
@@ -65,22 +63,22 @@ type Totals struct {
 	DurationMilliseconds int64
 }
 
-func (totals Totals) BounceRate() int64 {
-	if totals.Visits == 0 {
+func (t Totals) BounceRate() int64 {
+	if t.Visits == 0 {
 		return 0
 	}
-	return (totals.Bounces*2*percent + totals.Visits) / (2 * totals.Visits)
+	return (t.Bounces*2*percent + t.Visits) / (2 * t.Visits)
 }
 
-func (totals Totals) VisitDuration() int64 {
-	if totals.Visits == 0 {
+func (t Totals) VisitDuration() int64 {
+	if t.Visits == 0 {
 		return 0
 	}
-	return (totals.DurationMilliseconds*2 + totals.Visits*millisecondsPerSecond) / (totals.Visits * 2 * millisecondsPerSecond)
+	return (t.DurationMilliseconds*2 + t.Visits*millisecondsPerSecond) / (t.Visits * 2 * millisecondsPerSecond)
 }
 
-func (totals Totals) Value(text Metric) int64 {
-	return metricValues[text](totals)
+func (t Totals) Value(metric string) int64 {
+	return metricValues[metric](t)
 }
 
 func Change(current, previous int64) (int64, bool) {

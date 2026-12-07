@@ -117,11 +117,11 @@ func (s *RegistrationService) registerInvited(ctx context.Context, email account
 }
 
 func (s *RegistrationService) pendingInvitation(ctx context.Context, secret string) (team.Invitation, error) {
-	tok, err := token.Parse(secret)
+	issued, err := token.Parse(secret)
 	if err != nil {
 		return team.Invitation{}, team.ErrInvitationNotFound
 	}
-	invitation, err := s.invitations.FindPending(ctx, tok.Hash())
+	invitation, err := s.invitations.FindPending(ctx, issued.Hash())
 	if errors.Is(err, team.ErrInvitationNotFound) {
 		return team.Invitation{}, err
 	}

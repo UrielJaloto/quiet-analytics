@@ -21,8 +21,16 @@ const (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
-	return migrateFrom(ctx, pool, migrationFiles)
+type Migrator struct {
+	pool *pgxpool.Pool
+}
+
+func NewMigrator(pool *pgxpool.Pool) *Migrator {
+	return &Migrator{pool: pool}
+}
+
+func (m *Migrator) Migrate(ctx context.Context) (int, error) {
+	return migrateFrom(ctx, m.pool, migrationFiles)
 }
 
 func migrateFrom(ctx context.Context, pool *pgxpool.Pool, source fs.FS) (int, error) {

@@ -42,7 +42,7 @@ func TestRoute_PatternWithoutMethod(t *testing.T) {
 
 func TestRecorder_Unwrap(t *testing.T) {
 	inner := httptest.NewRecorder()
-	recorder := record(inner)
+	recorder := recordResponse(inner)
 
 	io.WriteString(recorder, "hi")
 	recorder.WriteHeader(http.StatusTeapot)

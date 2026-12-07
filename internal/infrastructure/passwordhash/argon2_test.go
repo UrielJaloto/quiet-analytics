@@ -2,6 +2,7 @@ package passwordhash
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -23,7 +24,7 @@ var (
 )
 
 func zeroSaltHasher() *Hasher {
-	return NewWith(bytes.NewReader(make([]byte, saltSize)))
+	return NewHasher(bytes.NewReader(make([]byte, saltSize)))
 }
 
 func TestHash_Format(t *testing.T) {
@@ -37,7 +38,7 @@ func TestHash_Format(t *testing.T) {
 }
 
 func TestHash_ThenMatches_True(t *testing.T) {
-	hasher := New()
+	hasher := NewHasher(rand.Reader)
 	encoded, err := hasher.Hash("correct horse")
 	if err != nil {
 		t.Fatalf("Hash = %v", err)
@@ -70,7 +71,7 @@ func TestMatches_OtherParameters_Verified(t *testing.T) {
 	encode := base64.RawStdEncoding.EncodeToString
 	encoded := "$argon2id$v=19$m=8,t=1,p=1$" + encode(salt) + "$" + encode(key)
 
-	matches, err := New().Matches(encoded, "battery staple")
+	matches, err := NewHasher(rand.Reader).Matches(encoded, "battery staple")
 
 	if !matches || err != nil {
 		t.Errorf("Matches = %v, %v; want true, nil", matches, err)
@@ -94,7 +95,7 @@ func TestMatches_Malformed_ReturnsErr(t *testing.T) {
 	}
 	for name, encoded := range cases {
 		t.Run(name, func(t *testing.T) {
-			matches, err := New().Matches(encoded, "x")
+			matches, err := NewHasher(rand.Reader).Matches(encoded, "x")
 
 			if matches || !errors.Is(err, ErrMalformedHash) {
 				t.Errorf("Matches = %v, %v; want false, ErrMalformedHash", matches, err)
@@ -104,7 +105,7 @@ func TestMatches_Malformed_ReturnsErr(t *testing.T) {
 }
 
 func TestHash_SaltReadFails_ReturnsErr(t *testing.T) {
-	got, err := NewWith(iotest.ErrReader(io.ErrUnexpectedEOF)).Hash("correct horse")
+	got, err := NewHasher(iotest.ErrReader(io.ErrUnexpectedEOF)).Hash("correct horse")
 
 	if got != "" || !errors.Is(err, io.ErrUnexpectedEOF) || err.Error() != "read salt: unexpected EOF" {
 		t.Errorf("Hash = %q, %v; want read salt: unexpected EOF", got, err)
@@ -112,7 +113,7 @@ func TestHash_SaltReadFails_ReturnsErr(t *testing.T) {
 }
 
 func TestDummyHash_Matches(t *testing.T) {
-	matches, err := New().Matches(DummyHash, "dummy-password-for-timing")
+	matches, err := NewHasher(rand.Reader).Matches(DummyHash, "dummy-password-for-timing")
 
 	if !matches || err != nil {
 		t.Errorf("Matches(DummyHash) = %v, %v; want true, nil", matches, err)

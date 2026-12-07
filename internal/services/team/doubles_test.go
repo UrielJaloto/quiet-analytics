@@ -71,7 +71,7 @@ func (f *membersFake) UpdateRole(_ context.Context, teamID string, userID string
 	return f.updateErr
 }
 
-func (f *membersFake) Remove(_ context.Context, _ string, userID string) error {
+func (f *membersFake) DeleteMember(_ context.Context, _ string, userID string) error {
 	f.removed = append(f.removed, userID)
 	return f.removeErr
 }

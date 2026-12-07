@@ -15,7 +15,7 @@ var ErrInvalidURL = errors.New("invalid url")
 
 type PageURL struct {
 	Host string
-	Path Pathname
+	Path string
 	UTM  UTM
 }
 

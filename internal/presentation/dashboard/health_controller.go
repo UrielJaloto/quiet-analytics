@@ -36,16 +36,20 @@ func (h *HealthController) ready(ctx context.Context) bool {
 		go func() { results <- pinger.Ping(ctx) }()
 	}
 	for range h.pingers {
-		select {
-		case err := <-results:
-			if err != nil {
-				return false
-			}
-		case <-ctx.Done():
+		if !awaitHealthyPing(ctx, results) {
 			return false
 		}
 	}
 	return true
+}
+
+func awaitHealthyPing(ctx context.Context, results <-chan error) bool {
+	select {
+	case err := <-results:
+		return err == nil
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func writeStatus(writer http.ResponseWriter, status int, value string) {

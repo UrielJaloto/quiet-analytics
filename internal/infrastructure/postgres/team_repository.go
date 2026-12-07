@@ -86,7 +86,7 @@ func (r *TeamRepository) UpdateRole(ctx context.Context, teamID string, userID s
 	return r.changeMembership(ctx, "update role", updateRoleSQL, teamID, userID, string(role))
 }
 
-func (r *TeamRepository) Remove(ctx context.Context, teamID string, userID string) error {
+func (r *TeamRepository) DeleteMember(ctx context.Context, teamID string, userID string) error {
 	return r.changeMembership(ctx, "remove member", removeMembershipSQL, teamID, userID)
 }
 

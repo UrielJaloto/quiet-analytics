@@ -12,12 +12,21 @@ const (
 	tokenCost     = 1
 )
 
-var (
-	Collector  = Rule{Rate: 20, Burst: 40, IdleTimeout: 10 * time.Minute}
-	LoginEmail = Rule{Rate: 5.0 / 60, Burst: 5, IdleTimeout: 10 * time.Minute}
-	LoginIP    = Rule{Rate: 20.0 / 60, Burst: 20, IdleTimeout: 10 * time.Minute}
-	StatsKey   = Rule{Rate: 10, Burst: 600, IdleTimeout: 10 * time.Minute}
-)
+func CollectorRule() Rule {
+	return Rule{Rate: 20, Burst: 40, IdleTimeout: 10 * time.Minute}
+}
+
+func LoginEmailRule() Rule {
+	return Rule{Rate: 5.0 / 60, Burst: 5, IdleTimeout: 10 * time.Minute}
+}
+
+func LoginIPRule() Rule {
+	return Rule{Rate: 20.0 / 60, Burst: 20, IdleTimeout: 10 * time.Minute}
+}
+
+func StatsKeyRule() Rule {
+	return Rule{Rate: 10, Burst: 600, IdleTimeout: 10 * time.Minute}
+}
 
 type Rule struct {
 	Rate        float64
@@ -38,7 +47,7 @@ type Limiter struct {
 	lastSweep time.Time
 }
 
-func New(rule Rule, now func() time.Time) *Limiter {
+func NewLimiter(rule Rule, now func() time.Time) *Limiter {
 	return &Limiter{rule: rule, now: now, buckets: make(map[string]*bucket), lastSweep: now()}
 }
 

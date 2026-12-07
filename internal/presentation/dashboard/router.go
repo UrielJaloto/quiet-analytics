@@ -11,24 +11,37 @@ import (
 
 const appPattern = "/"
 
-type Dependencies struct {
-	Auth        Authenticator
-	Registrar   Registrar
-	SignIn      SignInService
-	Recovery    Recovery
-	Passwords   Passwords
-	Invitations Invitations
-	Sites       Sites
-	Teams       Teams
-	Reports     Reports
-	TeamManager TeamManager
-	Inviter     Inviter
-	KeyManager  KeyManager
-	LoginEmail  middleware.Limiter
-	LoginIP     middleware.Limiter
+type Accounts struct {
+	Authenticator Authenticator
+	Registrar     Registrar
+	SignIn        SignInService
+	Recovery      Recovery
+	Passwords     Passwords
+	Invitations   Invitations
+	LoginEmail    middleware.Limiter
+	LoginIP       middleware.Limiter
+}
+
+type Workspace struct {
+	Sites         Sites
+	Teams         Teams
+	Reports       Reports
+	TeamManager   TeamManager
+	MemberManager MemberManager
+	Inviter       Inviter
+	KeyManager    KeyManager
+}
+
+type Operations struct {
 	Pingers     []Pinger
 	Stats       http.Handler
 	StatsRoutes []string
+}
+
+type Dependencies struct {
+	Accounts   Accounts
+	Workspace  Workspace
+	Operations Operations
 }
 
 type Options struct {
@@ -45,32 +58,32 @@ type RouterMiddleware struct {
 type Dashboard struct {
 	*renderer
 	dependencies Dependencies
-	opts         Options
+	options      Options
 	baseHost     string
 	log          *slog.Logger
 }
 
-func New(dependencies Dependencies, options Options, wrap RouterMiddleware) http.Handler {
+func NewRouter(dependencies Dependencies, options Options, wrap RouterMiddleware) http.Handler {
 	log := slog.Default()
 	pages := mustParsePages(templateFiles, log)
-	dashboard := &Dashboard{renderer: pages, dependencies: dependencies, opts: options, baseHost: parseHost(options.BaseURL), log: log}
+	dashboard := &Dashboard{renderer: pages, dependencies: dependencies, options: options, baseHost: parseHost(options.BaseURL), log: log}
 	mux := http.NewServeMux()
 	dashboard.routes(mux)
 	app := middleware.Chain(mux, dashboard.formLimit, dashboard.session, dashboard.csrf)
 	root := http.NewServeMux()
-	for _, pattern := range dependencies.StatsRoutes {
-		root.Handle(pattern, dependencies.Stats)
+	for _, pattern := range dependencies.Operations.StatsRoutes {
+		root.Handle(pattern, dependencies.Operations.Stats)
 	}
 	root.Handle(appPattern, app)
 	route := func(request *http.Request) string { return matchRoute(root, mux, request) }
 	return middleware.Chain(root, slices.Concat(middleware.Bind(route, wrap.Routed...), wrap.Outer, []middleware.Middleware{middleware.SecurityHeaders()})...)
 }
 
-func matchRoute(root, app *http.ServeMux, r *http.Request) string {
-	if pattern := middleware.Route(root, r); pattern != appPattern {
+func matchRoute(root, app *http.ServeMux, request *http.Request) string {
+	if pattern := middleware.Route(root, request); pattern != appPattern {
 		return pattern
 	}
-	return middleware.Route(app, r)
+	return middleware.Route(app, request)
 }
 
 func parseHost(rawURL string) string {
@@ -82,11 +95,17 @@ func parseHost(rawURL string) string {
 }
 
 func (d *Dashboard) routes(mux *http.ServeMux) {
-	health := &HealthController{pingers: d.dependencies.Pingers}
+	health := &HealthController{pingers: d.dependencies.Operations.Pingers}
 	mux.HandleFunc("GET /healthz", health.Healthz)
 	mux.HandleFunc("GET /readyz", health.Readyz)
 	mux.HandleFunc("GET /static/app.css", serveStylesheet)
 	mux.HandleFunc("GET /{$}", d.home)
+	d.accountRoutes(mux)
+	d.teamRoutes(mux)
+	d.siteRoutes(mux)
+}
+
+func (d *Dashboard) accountRoutes(mux *http.ServeMux) {
 	accounts := &AccountController{Dashboard: d}
 	mux.HandleFunc("GET /signup", accounts.SignupForm)
 	mux.HandleFunc("POST /signup", accounts.Signup)
@@ -102,10 +121,9 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	invitations := &InvitationPageController{Dashboard: d}
 	mux.HandleFunc("GET /invite/{token}", invitations.Show)
 	mux.HandleFunc("POST /invite/{token}", requireViewer(invitations.Accept))
-	sites := &SiteController{Dashboard: d}
-	mux.HandleFunc("GET /sites", requireViewer(sites.List))
-	mux.HandleFunc("GET /sites/new", requireViewer(sites.NewForm))
-	mux.HandleFunc("POST /sites/new", requireViewer(sites.Create))
+}
+
+func (d *Dashboard) teamRoutes(mux *http.ServeMux) {
 	teams := &TeamController{Dashboard: d}
 	mux.HandleFunc("GET /teams/new", requireViewer(teams.NewForm))
 	mux.HandleFunc("POST /teams/new", requireViewer(teams.Create))
@@ -117,6 +135,13 @@ func (d *Dashboard) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /teams/{id}/invitations/{inv}/revoke", requireViewer(teams.RevokeInvitation))
 	mux.HandleFunc("POST /teams/{id}/keys", requireViewer(teams.CreateKey))
 	mux.HandleFunc("POST /teams/{id}/keys/{key}/revoke", requireViewer(teams.RevokeKey))
+}
+
+func (d *Dashboard) siteRoutes(mux *http.ServeMux) {
+	sites := &SiteController{Dashboard: d}
+	mux.HandleFunc("GET /sites", requireViewer(sites.List))
+	mux.HandleFunc("GET /sites/new", requireViewer(sites.NewForm))
+	mux.HandleFunc("POST /sites/new", requireViewer(sites.Create))
 	reports := &ReportController{Dashboard: d}
 	mux.HandleFunc("GET /{domain}", requireViewer(reports.Show))
 	mux.HandleFunc("/{domain}/{section}", requireViewer(d.siteSection(map[string]http.HandlerFunc{
@@ -137,7 +162,7 @@ func (d *Dashboard) siteSection(sections map[string]http.HandlerFunc) http.Handl
 	return func(writer http.ResponseWriter, request *http.Request) {
 		handler, found := sections[request.Method+" "+request.PathValue("section")]
 		if !found {
-			d.render(writer, request, http.StatusNotFound, errorPage, messageNotFound)
+			d.render(writer, request, page{name: errorPage, status: http.StatusNotFound, data: messageNotFound})
 			return
 		}
 		handler(writer, request)

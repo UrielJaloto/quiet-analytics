@@ -35,10 +35,14 @@ var reportMessages = formMessages{
 	{domainreport.ErrInvalidFilter, "invalid filter"},
 }
 
-var reportTables = []struct {
+const secondsPerMinute = 60
+
+type tableSource struct {
 	dimension domainreport.Dimension
 	title     string
-}{
+}
+
+var reportTables = []tableSource{
 	{domainreport.Page, "Top pages"},
 	{domainreport.EntryPage, "Entry pages"},
 	{domainreport.SourceDimension, "Sources"},
@@ -109,34 +113,34 @@ func (c *ReportController) Show(writer http.ResponseWriter, request *http.Reques
 	query := request.URL.Query()
 	scope := c.parseScope(request)
 	view := reportView{Domain: scope.Domain, Chips: filterChips(query), Periods: periodLinks(query, scope.Period.Kind), From: query.Get("from"), To: query.Get("to")}
-	if err := c.load(request.Context(), scope, query, &view); err != nil {
-		c.presentFormError(writer, request, reportPage, view, reportMessages, err)
+	if err := c.loadReport(request.Context(), scope, query, &view); err != nil {
+		c.presentFormError(writer, request, formFailure{page: reportPage, data: view, messages: reportMessages, err: err})
 		return
 	}
 	view.HasData = true
-	c.render(writer, request, http.StatusOK, reportPage, view)
+	c.render(writer, request, page{name: reportPage, status: http.StatusOK, data: view})
 }
 
-func (c *ReportController) parseScope(r *http.Request) report.Scope {
-	viewer, _ := viewerFrom(r.Context())
-	query := r.URL.Query()
+func (c *ReportController) parseScope(request *http.Request) report.Scope {
+	viewer, _ := viewerFrom(request.Context())
+	query := request.URL.Query()
 	period := domainreport.PeriodQuery{Kind: query.Get(periodParameter), Date: query.Get("date"), From: query.Get("from"), To: query.Get("to")}
 	if period.Kind == "" {
 		period.Kind = defaultPeriod
 	}
-	return report.Scope{Principal: site.UserPrincipal(viewer.UserID), Domain: r.PathValue("domain"), Period: period, Filters: query[filterParameter]}
+	return report.Scope{Principal: site.UserPrincipal(viewer.UserID), Domain: request.PathValue("domain"), Period: period, Filters: query[filterParameter]}
 }
 
-func (c *ReportController) load(ctx context.Context, scope report.Scope, query url.Values, view *reportView) error {
-	metrics, err := c.dependencies.Reports.Aggregate(ctx, report.AggregateRequest{Scope: scope})
+func (c *ReportController) loadReport(ctx context.Context, scope report.Scope, query url.Values, view *reportView) error {
+	metrics, err := c.dependencies.Workspace.Reports.Aggregate(ctx, report.AggregateRequest{Scope: scope})
 	if err != nil {
 		return err
 	}
-	realtime, err := c.dependencies.Reports.Realtime(ctx, report.RealtimeRequest{Principal: scope.Principal, Domain: scope.Domain})
+	realtime, err := c.dependencies.Workspace.Reports.Realtime(ctx, report.RealtimeRequest{Principal: scope.Principal, Domain: scope.Domain})
 	if err != nil {
 		return err
 	}
-	points, err := c.dependencies.Reports.Timeseries(ctx, scope)
+	points, err := c.dependencies.Workspace.Reports.Timeseries(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -146,25 +150,25 @@ func (c *ReportController) load(ctx context.Context, scope report.Scope, query u
 	}
 	view.Realtime, view.Cards, view.Chart = realtime, buildCards(metrics), LineChart(points, interval)
 	for _, specification := range reportTables {
-		rows, err := c.dependencies.Reports.Breakdown(ctx, report.BreakdownRequest{Scope: scope, Property: string(specification.dimension), Limit: breakdownLimit})
+		rows, err := c.dependencies.Workspace.Reports.Breakdown(ctx, report.BreakdownRequest{Scope: scope, Property: string(specification.dimension), Limit: breakdownLimit})
 		if err != nil {
 			return err
 		}
-		view.Tables = append(view.Tables, tableOf(specification.title, specification.dimension, rows, query))
+		view.Tables = append(view.Tables, specification.buildTable(rows, query))
 	}
 	return nil
 }
 
 func buildCards(metrics []report.MetricResult) []card {
 	cards := make([]card, len(metrics))
-	for i, metric := range metrics {
-		cards[i] = card{Label: metricLabels[metric.Name], Value: metricValue(metric), Change: formatChange(metric.Change, metric.HasChange)}
+	for item, metric := range metrics {
+		cards[item] = card{Label: metricLabels[metric.Name], Value: metricValue(metric), Change: formatChange(metric)}
 	}
 	return cards
 }
 
 func metricValue(metric report.MetricResult) string {
-	switch domainreport.Metric(metric.Name) {
+	switch metric.Name {
 	case domainreport.BounceRate:
 		return strconv.FormatInt(metric.Value, 10) + "%"
 	case domainreport.VisitDuration:
@@ -174,27 +178,27 @@ func metricValue(metric report.MetricResult) string {
 	}
 }
 
-func formatChange(change int64, hasChange bool) string {
-	if !hasChange {
+func formatChange(metric report.MetricResult) string {
+	if !metric.HasChange {
 		return noChange
 	}
-	if change > 0 {
-		return fmt.Sprintf("+%d%%", change)
+	if metric.Change > 0 {
+		return fmt.Sprintf("+%d%%", metric.Change)
 	}
-	return fmt.Sprintf("%d%%", change)
+	return fmt.Sprintf("%d%%", metric.Change)
 }
 
 func formatDuration(seconds int64) string {
-	if seconds < 60 {
+	if seconds < secondsPerMinute {
 		return fmt.Sprintf("%ds", seconds)
 	}
-	return fmt.Sprintf("%dm %02ds", seconds/60, seconds%60)
+	return fmt.Sprintf("%dm %02ds", seconds/secondsPerMinute, seconds%secondsPerMinute)
 }
 
-func tableOf(title string, dimension domainreport.Dimension, rows []report.BreakdownRow, query url.Values) table {
-	built := table{Title: title, Rows: make([]tableRow, len(rows))}
-	for item, row := range rows {
-		built.Rows[item] = tableRow{Value: row.Value, Visitors: row.Visitors, Link: buildLink(query, string(dimension)+":"+row.Value)}
+func (s tableSource) buildTable(rows []report.BreakdownRow, query url.Values) table {
+	built := table{Title: s.title, Rows: make([]tableRow, len(rows))}
+	for index, row := range rows {
+		built.Rows[index] = tableRow{Value: row.Value, Visitors: row.Visitors, Link: buildLink(query, string(s.dimension)+":"+row.Value)}
 	}
 	return built
 }
@@ -209,15 +213,15 @@ func filterChips(query url.Values) []link {
 
 func periodLinks(query url.Values, active string) []link {
 	links := make([]link, len(periodChoices))
-	for item, choice := range periodChoices {
+	for index, choice := range periodChoices {
 		next := url.Values{filterParameter: query[filterParameter], periodParameter: {choice.kind}}
-		links[item] = link{Label: choice.label, Link: "?" + next.Encode(), Active: choice.kind == active}
+		links[index] = link{Label: choice.label, Link: "?" + next.Encode(), Active: choice.kind == active}
 	}
 	return links
 }
 
-func buildLink(q url.Values, add ...string) string {
-	next := cloneValues(q)
+func buildLink(values url.Values, add ...string) string {
+	next := cloneValues(values)
 	next[filterParameter] = append(next[filterParameter], add...)
 	return "?" + next.Encode()
 }
@@ -228,9 +232,9 @@ func linkWithout(values url.Values, filter string) string {
 	return "?" + next.Encode()
 }
 
-func cloneValues(q url.Values) url.Values {
-	next := make(url.Values, len(q))
-	for key, values := range q {
+func cloneValues(form url.Values) url.Values {
+	next := make(url.Values, len(form))
+	for key, values := range form {
 		next[key] = slices.Clone(values)
 	}
 	return next

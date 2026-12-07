@@ -14,14 +14,12 @@ type RouterMiddleware struct {
 	Limiter middleware.Limiter
 }
 
-func NewRouter(keys KeyAuthenticator, request Reports, wrap RouterMiddleware) http.Handler {
+func NewRouter(keys KeyAuthenticator, reports Reports, wrap RouterMiddleware) http.Handler {
 	log := slog.Default()
-	controller := NewStatsController(request, log)
-	handlers := map[string]http.HandlerFunc{
-		Routes[0]: controller.Aggregate,
-		Routes[1]: controller.Timeseries,
-		Routes[2]: controller.Breakdown,
-		Routes[3]: controller.Realtime,
+	controller := NewStatsController(reports, log)
+	handlers := map[string]http.HandlerFunc{}
+	for index, handler := range []http.HandlerFunc{controller.Aggregate, controller.Timeseries, controller.Breakdown, controller.Realtime} {
+		handlers[Routes[index]] = handler
 	}
 	mux := http.NewServeMux()
 	for _, route := range Routes {

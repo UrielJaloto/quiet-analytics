@@ -13,6 +13,8 @@ import (
 	"strings"
 )
 
+const suffixBytes = 6
+
 const setupPassword = "load-test-password"
 
 var (
@@ -33,39 +35,65 @@ type dashboard struct {
 }
 
 func setup(ctx context.Context, client *http.Client, base string) (target, error) {
-	jar, _ := cookiejar.New(nil)
-	d := &dashboard{
-		client: &http.Client{Jar: jar, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		base:   base,
+	board, err := newDashboard(client, base)
+	if err != nil {
+		return target{}, err
 	}
 	suffix := randomHex()
 	domain := "load-" + suffix + ".example.com"
-	if _, err := d.post(ctx, "/signup", url.Values{"email": {"load-" + suffix + "@example.com"}, "password": {setupPassword}}, http.StatusSeeOther); err != nil {
+	if _, err := board.postForm(ctx, "/signup", url.Values{"email": {"load-" + suffix + "@example.com"}, "password": {setupPassword}}, http.StatusSeeOther); err != nil {
 		return target{}, fmt.Errorf("sign up: %w", err)
 	}
-	form, err := d.get(ctx, "/sites/new")
+	teamID, err := board.addSite(ctx, domain)
 	if err != nil {
 		return target{}, err
+	}
+	key, err := board.createKey(ctx, teamID)
+	if err != nil {
+		return target{}, err
+	}
+	return target{domain: domain, key: key}, nil
+}
+
+func newDashboard(client *http.Client, base string) (*dashboard, error) {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, err
+	}
+	return &dashboard{
+		client: &http.Client{Jar: jar, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		base:   base,
+	}, nil
+}
+
+func (d *dashboard) addSite(ctx context.Context, domain string) (string, error) {
+	form, err := d.get(ctx, "/sites/new")
+	if err != nil {
+		return "", err
 	}
 	team := teamPattern.FindStringSubmatch(form)
 	if team == nil {
-		return target{}, fmt.Errorf("new site form lists no team")
+		return "", fmt.Errorf("new site form lists no team")
 	}
-	if _, err := d.post(ctx, "/sites/new", url.Values{"domain": {domain}, "timezone": {"UTC"}, "team_id": {team[1]}}, http.StatusSeeOther); err != nil {
-		return target{}, fmt.Errorf("add site: %w", err)
+	if _, err := d.postForm(ctx, "/sites/new", url.Values{"domain": {domain}, "timezone": {"UTC"}, "team_id": {team[1]}}, http.StatusSeeOther); err != nil {
+		return "", fmt.Errorf("add site: %w", err)
 	}
-	if _, err := d.get(ctx, "/teams/"+team[1]); err != nil {
-		return target{}, err
+	return team[1], nil
+}
+
+func (d *dashboard) createKey(ctx context.Context, teamID string) (string, error) {
+	if _, err := d.get(ctx, "/teams/"+teamID); err != nil {
+		return "", err
 	}
-	page, err := d.post(ctx, "/teams/"+team[1]+"/keys", url.Values{"name": {"load test"}}, http.StatusOK)
+	page, err := d.postForm(ctx, "/teams/"+teamID+"/keys", url.Values{"name": {"load test"}}, http.StatusOK)
 	if err != nil {
-		return target{}, fmt.Errorf("create key: %w", err)
+		return "", fmt.Errorf("create key: %w", err)
 	}
 	secret := secretPattern.FindStringSubmatch(page)
 	if secret == nil {
-		return target{}, fmt.Errorf("key page shows no secret")
+		return "", fmt.Errorf("key page shows no secret")
 	}
-	return target{domain: domain, key: secret[1]}, nil
+	return secret[1], nil
 }
 
 func (d *dashboard) get(ctx context.Context, path string) (string, error) {
@@ -73,10 +101,10 @@ func (d *dashboard) get(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return d.send(request, http.StatusOK)
+	return d.sendRequest(request, http.StatusOK)
 }
 
-func (d *dashboard) post(ctx context.Context, path string, values url.Values, want int) (string, error) {
+func (d *dashboard) postForm(ctx context.Context, path string, values url.Values, want int) (string, error) {
 	if d.csrf != "" {
 		values.Set("csrf_token", d.csrf)
 	}
@@ -85,10 +113,10 @@ func (d *dashboard) post(ctx context.Context, path string, values url.Values, wa
 		return "", err
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	return d.send(request, want)
+	return d.sendRequest(request, want)
 }
 
-func (d *dashboard) send(request *http.Request, want int) (string, error) {
+func (d *dashboard) sendRequest(request *http.Request, want int) (string, error) {
 	response, err := d.client.Do(request)
 	if err != nil {
 		return "", err
@@ -108,7 +136,7 @@ func (d *dashboard) send(request *http.Request, want int) (string, error) {
 }
 
 func randomHex() string {
-	buffer := make([]byte, 6)
+	buffer := make([]byte, suffixBytes)
 	rand.Read(buffer)
 	return hex.EncodeToString(buffer)
 }

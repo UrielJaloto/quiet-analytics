@@ -11,7 +11,7 @@ import (
 
 type storeFake map[string]session.Session
 
-func (s storeFake) Get(key string) (session.Session, bool) {
+func (s storeFake) Find(key string) (session.Session, bool) {
 	found, isFound := s[key]
 	return found, isFound
 }
@@ -46,10 +46,10 @@ func (w *writerSpy) Write(_ context.Context, batch []event.EnrichedEvent) error 
 }
 
 type idSequence struct {
-	n int
+	index int
 }
 
-func (s *idSequence) New() string {
-	s.n++
-	return "s-" + strconv.Itoa(s.n)
+func (s *idSequence) NewID() string {
+	s.index++
+	return "s-" + strconv.Itoa(s.index)
 }

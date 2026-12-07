@@ -38,7 +38,7 @@ func createUser(t *testing.T, pool *pgxpool.Pool, email string) string {
 	t.Helper()
 	id, err := NewUserRepository(pool).CreateOwner(context.Background(), newUser(email), team.TeamName(email+" team"))
 	if err != nil {
-		t.Fatalf("CreateWithTeam(%s) = %v", email, err)
+		t.Fatalf("CreateOwner(%s) = %v", email, err)
 	}
 	return id
 }
@@ -56,7 +56,7 @@ func createSessions(t *testing.T, pool *pgxpool.Pool, userID string, count int) 
 	t.Helper()
 	sessions := NewSessionRepository(pool)
 	for index := range count {
-		secret := token.New([token.Size]byte{byte(index + 1), 9})
+		secret := token.NewToken([token.Size]byte{byte(index + 1), 9})
 		session := account.Session{UserID: userID, TokenHash: secret.Hash(), CSRF: secret, ExpiresAt: time.Now().Add(time.Hour)}
 		if err := sessions.Create(context.Background(), session); err != nil {
 			t.Fatalf("Create session = %v", err)
@@ -71,7 +71,7 @@ func TestCreateOwner_CreatesUserTeamAdmin(t *testing.T) {
 	id, err := users.CreateOwner(context.Background(), newUser("ana@example.com"), "ana's team")
 
 	if err != nil {
-		t.Fatalf("CreateWithTeam = %v", err)
+		t.Fatalf("CreateOwner = %v", err)
 	}
 	found, err := users.FindByEmail(context.Background(), "ana@example.com")
 	if err != nil || found.ID != id || found.PasswordHash != "hash-ana@example.com" || found.CreatedAt.Location() != time.UTC {
@@ -90,13 +90,13 @@ func TestCreateOwner_EmailTaken(t *testing.T) {
 	_, err := NewUserRepository(pool).CreateOwner(context.Background(), newUser("ana@example.com"), "second")
 
 	if err != account.ErrEmailTaken || countRows(t, pool, `SELECT count(*) FROM teams`) != 1 {
-		t.Errorf("CreateWithTeam = %v, teams %d; want ErrEmailTaken and one team", err, countRows(t, pool, `SELECT count(*) FROM teams`))
+		t.Errorf("CreateOwner = %v, teams %d; want ErrEmailTaken and one team", err, countRows(t, pool, `SELECT count(*) FROM teams`))
 	}
 }
 
 func insertInvitation(t *testing.T, pool *pgxpool.Pool, teamID, email string, role team.Role) team.Invitation {
 	t.Helper()
-	secret := token.New([token.Size]byte{42})
+	secret := token.NewToken([token.Size]byte{42})
 	invitation := team.Invitation{TeamID: teamID, Email: account.Email(email), Role: role, TokenHash: secret.Hash(), ExpiresAt: time.Now().Add(time.Hour)}
 	query := `INSERT INTO invitations (team_id, email, role, token_hash, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING id`
 	hash := invitation.TokenHash
@@ -228,7 +228,7 @@ func TestUpdatePassword_UnknownUser(t *testing.T) {
 
 func saveReset(t *testing.T, pool *pgxpool.Pool, userID string, expiresAt time.Time) token.Hash {
 	t.Helper()
-	hash := token.New([token.Size]byte{7}).Hash()
+	hash := token.NewToken([token.Size]byte{7}).Hash()
 	if err := NewUserRepository(pool).SaveResetToken(context.Background(), account.ResetToken{UserID: userID, Hash: hash, ExpiresAt: expiresAt}); err != nil {
 		t.Fatalf("SaveResetToken = %v", err)
 	}
@@ -272,8 +272,8 @@ func TestSession_CreateFindDelete(t *testing.T) {
 	pool := newTestPool(t)
 	sessions := NewSessionRepository(pool)
 	id := createUser(t, pool, "ana@example.com")
-	secret := token.New([token.Size]byte{3})
-	csrf := token.New([token.Size]byte{4})
+	secret := token.NewToken([token.Size]byte{3})
+	csrf := token.NewToken([token.Size]byte{4})
 	expiresAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	created := account.Session{UserID: id, TokenHash: secret.Hash(), CSRF: csrf, ExpiresAt: expiresAt}
 	if err := sessions.Create(context.Background(), created); err != nil {
@@ -299,7 +299,7 @@ func TestRepositories_ClosedPool_WrapErrors(t *testing.T) {
 	users := NewUserRepository(pool)
 	sessions := NewSessionRepository(pool)
 	ctx := context.Background()
-	hash := token.New([token.Size]byte{1}).Hash()
+	hash := token.NewToken([token.Size]byte{1}).Hash()
 	calls := map[string]func() error{
 		"count users: ":           func() error { _, err := users.CountUsers(ctx); return err },
 		"create user with team: ": func() error { _, err := users.CreateOwner(ctx, newUser("a@example.com"), "a"); return err },

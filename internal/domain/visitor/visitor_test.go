@@ -19,8 +19,8 @@ const (
 
 func filledSalt(value byte) Salt {
 	var salt Salt
-	for item := range salt {
-		salt[item] = value
+	for index := range salt {
+		salt[index] = value
 	}
 	return salt
 }
@@ -67,7 +67,7 @@ func TestNewDay_UsesUTCDate(t *testing.T) {
 	for input, want := range cases {
 		t.Run(input, func(t *testing.T) {
 			if got := NewDay(mustTime(t, input)).String(); got != want {
-				t.Errorf("DayOf = %s, want %s", got, want)
+				t.Errorf("NewDay = %s, want %s", got, want)
 			}
 		})
 	}

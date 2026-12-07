@@ -102,13 +102,13 @@ type accountFixture struct {
 func newAccountFixture() *accountFixture {
 	fixture := &accountFixture{registrar: &registrarStub{}, signIn: &signInStub{}, passwords: &passwordsStub{}, invitations: &invitationsStub{}}
 	fixture.dependencies = signedInDependencies()
-	fixture.dependencies.Registrar = fixture.registrar
-	fixture.dependencies.SignIn = fixture.signIn
-	fixture.dependencies.Recovery = recoveryStub{}
-	fixture.dependencies.Passwords = fixture.passwords
-	fixture.dependencies.Invitations = fixture.invitations
-	fixture.dependencies.LoginEmail = limiterStub{allowed: true}
-	fixture.dependencies.LoginIP = limiterStub{allowed: true}
+	fixture.dependencies.Accounts.Registrar = fixture.registrar
+	fixture.dependencies.Accounts.SignIn = fixture.signIn
+	fixture.dependencies.Accounts.Recovery = recoveryStub{}
+	fixture.dependencies.Accounts.Passwords = fixture.passwords
+	fixture.dependencies.Accounts.Invitations = fixture.invitations
+	fixture.dependencies.Accounts.LoginEmail = limiterStub{allowed: true}
+	fixture.dependencies.Accounts.LoginIP = limiterStub{allowed: true}
 	return fixture
 }
 

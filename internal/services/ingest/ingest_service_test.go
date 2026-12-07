@@ -135,7 +135,7 @@ func TestCollect_Bot_ReturnsErrBot(t *testing.T) {
 func TestCollect_DependencyFails_ReturnsErrPublish(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 		wantEvents  int
 	}{
@@ -145,17 +145,17 @@ func TestCollect_DependencyFails_ReturnsErrPublish(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("down")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := setup.service.Collect(context.Background(), validInput())
+			err := fixture.service.Collect(context.Background(), validInput())
 
 			if !errors.Is(err, ErrPublish) || !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("Collect = %v, want %q wrapping ErrPublish and the cause", err, testCase.wantMessage)
 			}
-			if len(setup.publisher.events) != testCase.wantEvents {
-				t.Errorf("events = %d, want %d", len(setup.publisher.events), testCase.wantEvents)
+			if len(fixture.publisher.events) != testCase.wantEvents {
+				t.Errorf("events = %d, want %d", len(fixture.publisher.events), testCase.wantEvents)
 			}
 		})
 	}

@@ -64,31 +64,28 @@ func mustParsePages(source fs.FS, log *slog.Logger) *renderer {
 	return pages
 }
 
-func (d *renderer) render(writer http.ResponseWriter, request *http.Request, status int, page string, data any) {
-	d.renderView(writer, request, status, page, pageData{Data: data})
+type page struct {
+	name    string
+	status  int
+	data    any
+	flash   string
+	message string
 }
 
-func (d *renderer) renderFlash(writer http.ResponseWriter, request *http.Request, status int, page string, data any, flash string) {
-	d.renderView(writer, request, status, page, pageData{Data: data, Flash: flash})
-}
-
-func (d *renderer) renderMessage(writer http.ResponseWriter, request *http.Request, status int, page string, data any, message string) {
-	d.renderView(writer, request, status, page, pageData{Data: data, Error: message})
-}
-
-func (d *renderer) renderView(writer http.ResponseWriter, request *http.Request, status int, page string, view pageData) {
+func (d *renderer) render(writer http.ResponseWriter, request *http.Request, shown page) {
+	view := pageData{Data: shown.data, Flash: shown.flash, Error: shown.message}
 	if viewer, signedIn := viewerFrom(request.Context()); signedIn {
 		view.Viewer = &viewer
 		view.CSRF = viewer.CSRF
 	}
 	var body bytes.Buffer
-	if err := d.pages[page].ExecuteTemplate(&body, page, view); err != nil {
-		d.log.Error("render page", slog.String("page", page), slog.String("error", err.Error()))
+	if err := d.pages[shown.name].ExecuteTemplate(&body, shown.name, view); err != nil {
+		d.log.Error("render page", slog.String("page", shown.name), slog.String("error", err.Error()))
 		http.Error(writer, internalError, http.StatusInternalServerError)
 		return
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	writer.WriteHeader(status)
+	writer.WriteHeader(shown.status)
 	writer.Write(body.Bytes())
 }
 

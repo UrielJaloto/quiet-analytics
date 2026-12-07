@@ -6,7 +6,7 @@ import (
 )
 
 func TestNormalizePath_Cases(t *testing.T) {
-	cases := map[string]Pathname{
+	cases := map[string]string{
 		"":           "/",
 		"/":          "/",
 		"//":         "/",
@@ -31,11 +31,11 @@ func TestNormalizePath_Truncation(t *testing.T) {
 	cases := []struct {
 		name  string
 		input string
-		want  Pathname
+		want  string
 	}{
-		{name: "512 bytes", input: "/" + strings.Repeat("a", 511), want: Pathname("/" + strings.Repeat("a", 511))},
-		{name: "513 bytes", input: "/" + strings.Repeat("a", 512), want: Pathname("/" + strings.Repeat("a", 511))},
-		{name: "rune across the limit", input: "/" + strings.Repeat("a", 510) + "é", want: Pathname("/" + strings.Repeat("a", 510))},
+		{name: "512 bytes", input: "/" + strings.Repeat("a", 511), want: "/" + strings.Repeat("a", 511)},
+		{name: "513 bytes", input: "/" + strings.Repeat("a", 512), want: "/" + strings.Repeat("a", 511)},
+		{name: "rune across the limit", input: "/" + strings.Repeat("a", 510) + "é", want: "/" + strings.Repeat("a", 510)},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

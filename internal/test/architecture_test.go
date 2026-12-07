@@ -59,6 +59,7 @@ var servicesMayUse = map[string][]string{
 	"apikey":       {"apikey", "team", "token"},
 	"site":         {"site", "team"},
 	"report":       {"report", "site"},
+	"runtime":      {},
 }
 
 var presentationMayUse = map[string][]string{
@@ -66,6 +67,7 @@ var presentationMayUse = map[string][]string{
 	"collect":    {"middleware"},
 	"statsapi":   {"middleware"},
 	"dashboard":  {"middleware"},
+	"cli":        {},
 }
 
 var thirdPartyAllowedIn = map[string][]string{
@@ -109,7 +111,7 @@ func (p packageImports) allImports() []string {
 	return append(slices.Clone(p.Imports), p.TestImports...)
 }
 
-type importRule func(pkg packageImports, class packageClass, imported string) string
+type importRule func(subject packageImports, class packageClass, imported string) string
 
 func TestClassify_Paths(t *testing.T) {
 	cases := map[string]string{
@@ -337,7 +339,7 @@ func internalClass(imported string) (packageClass, bool) {
 }
 
 func layerViolations(packages []packageImports) []string {
-	return collect(packages, func(pkg packageImports, class packageClass, imported string) string {
+	return collect(packages, func(imports packageImports, class packageClass, imported string) string {
 		target, isInternal := internalClass(imported)
 		allowed, isRestricted := layerMayImport[class.Layer]
 		if !isInternal || !isRestricted || slices.Contains(allowed, target.Layer) {
@@ -349,8 +351,8 @@ func layerViolations(packages []packageImports) []string {
 
 func contextViolations(packages []packageImports) []string {
 	var violations []string
-	for _, pkg := range packages {
-		class := classify(pkg.Path)
+	for _, entry := range packages {
+		class := classify(entry.Path)
 		if table, isDeclared := contextTables[class.Layer]; isDeclared && !hasRow(table, class.Context) {
 			violations = append(violations, "unknown context "+class.String())
 		}
@@ -369,7 +371,7 @@ func hasRow(table map[string][]string, context string) bool {
 	return exists
 }
 
-func contextRule(pkg packageImports, class packageClass, imported string) string {
+func contextRule(imports packageImports, class packageClass, imported string) string {
 	target, isInternal := internalClass(imported)
 	if !isInternal || target == class {
 		return ""
@@ -402,7 +404,7 @@ func infrastructureCrossViolations(packages []packageImports) []string {
 }
 
 func sameLayerRule(layer, message string) importRule {
-	return func(pkg packageImports, class packageClass, imported string) string {
+	return func(imports packageImports, class packageClass, imported string) string {
 		target, isInternal := internalClass(imported)
 		isOtherUnit := class.Layer == layer && target.Layer == layer && target.Context != class.Context
 		if !isInternal || !isOtherUnit {
@@ -414,15 +416,15 @@ func sameLayerRule(layer, message string) importRule {
 
 func domainStdlibViolations(packages []packageImports) []string {
 	var violations []string
-	for _, pkg := range packages {
-		if classify(pkg.Path).Layer != layerDomain {
+	for _, entry := range packages {
+		if classify(entry.Path).Layer != layerDomain {
 			continue
 		}
-		for _, imported := range pkg.Imports {
+		for _, imported := range entry.Imports {
 			if isAllowedInDomain(imported) {
 				continue
 			}
-			violations = append(violations, violation(pkg, imported, "domain may import only the allowed standard library"))
+			violations = append(violations, violation(entry, imported, "domain may import only the allowed standard library"))
 		}
 	}
 	return violations
@@ -437,11 +439,11 @@ func isAllowedInDomain(imported string) bool {
 }
 
 func thirdPartyViolations(packages []packageImports) []string {
-	return collect(packages, func(pkg packageImports, class packageClass, imported string) string {
-		if !isThirdParty(imported) || isThirdPartyAllowed(thirdPartyAllowedIn, pkg.Path, imported) {
+	return collect(packages, func(imports packageImports, class packageClass, imported string) string {
+		if !isThirdParty(imported) || isThirdPartyAllowed(thirdPartyAllowedIn, imports.Path, imported) {
 			return ""
 		}
-		if pkg.importsOnlyInTests(imported) && isThirdPartyAllowed(thirdPartyAllowedInTests, pkg.Path, imported) {
+		if imports.importsOnlyInTests(imported) && isThirdPartyAllowed(thirdPartyAllowedInTests, imports.Path, imported) {
 			return ""
 		}
 		return "third-party module not allowed here"
@@ -470,19 +472,19 @@ func isThirdPartyAllowed(rules map[string][]string, packagePath, imported string
 
 func collect(packages []packageImports, rule importRule) []string {
 	var violations []string
-	for _, pkg := range packages {
-		class := classify(pkg.Path)
-		for _, imported := range pkg.allImports() {
-			if message := rule(pkg, class, imported); message != "" {
-				violations = append(violations, violation(pkg, imported, message))
+	for _, entry := range packages {
+		class := classify(entry.Path)
+		for _, imported := range entry.allImports() {
+			if message := rule(entry, class, imported); message != "" {
+				violations = append(violations, violation(entry, imported, message))
 			}
 		}
 	}
 	return violations
 }
 
-func violation(pkg packageImports, imported, message string) string {
-	return pkg.Path + " imports " + imported + ": " + message
+func violation(imports packageImports, imported, message string) string {
+	return imports.Path + " imports " + imported + ": " + message
 }
 
 func loadRepository(t *testing.T) []packageImports {
@@ -546,33 +548,33 @@ func addFile(root, path string, byDirectory map[string]*packageImports) error {
 	if err != nil {
 		return err
 	}
-	pkg := packageFor(byDirectory, filepath.ToSlash(rel))
+	entry := packageFor(byDirectory, filepath.ToSlash(rel))
 	isTestFile := strings.HasSuffix(path, "_test.go")
 	for _, specification := range file.Imports {
 		imported := strings.Trim(specification.Path.Value, "\"")
 		if isTestFile {
-			pkg.TestImports = append(pkg.TestImports, imported)
+			entry.TestImports = append(entry.TestImports, imported)
 			continue
 		}
-		pkg.Imports = append(pkg.Imports, imported)
+		entry.Imports = append(entry.Imports, imported)
 	}
 	return nil
 }
 
 func packageFor(byDirectory map[string]*packageImports, directory string) *packageImports {
-	if pkg, exists := byDirectory[directory]; exists {
-		return pkg
+	if entry, exists := byDirectory[directory]; exists {
+		return entry
 	}
-	pkg := &packageImports{Path: directory}
-	byDirectory[directory] = pkg
-	return pkg
+	entry := &packageImports{Path: directory}
+	byDirectory[directory] = entry
+	return entry
 }
 
 func sortedPackages(byDirectory map[string]*packageImports) []packageImports {
 	packages := make([]packageImports, 0, len(byDirectory))
-	for _, pkg := range byDirectory {
-		packages = append(packages, *pkg)
+	for _, entry := range byDirectory {
+		packages = append(packages, *entry)
 	}
-	slices.SortFunc(packages, func(imports, b packageImports) int { return strings.Compare(imports.Path, b.Path) })
+	slices.SortFunc(packages, func(first, second packageImports) int { return strings.Compare(first.Path, second.Path) })
 	return packages
 }

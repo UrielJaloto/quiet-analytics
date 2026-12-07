@@ -42,6 +42,7 @@ type siteFormView struct {
 	Timezone string
 	TeamID   string
 	Teams    []teamservice.TeamView
+	failure  error
 }
 
 type siteSettingsView struct {
@@ -55,32 +56,32 @@ type SiteController struct {
 
 func (c *SiteController) List(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	sites, err := c.dependencies.Sites.List(request.Context(), viewer.UserID)
+	sites, err := c.dependencies.Workspace.Sites.List(request.Context(), viewer.UserID)
 	if err != nil {
 		c.presentError(writer, request, err)
 		return
 	}
-	c.render(writer, request, http.StatusOK, sitesPage, sites)
+	c.render(writer, request, page{name: sitesPage, status: http.StatusOK, data: sites})
 }
 
 func (c *SiteController) NewForm(writer http.ResponseWriter, request *http.Request) {
-	c.renderNewForm(writer, request, siteFormView{Timezone: defaultTimezone}, nil)
+	c.renderNewForm(writer, request, siteFormView{Timezone: defaultTimezone})
 }
 
 func (c *SiteController) Create(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
 	in := siteservice.NewSite{ActorID: viewer.UserID, TeamID: request.PostFormValue("team_id"), Domain: request.PostFormValue("domain"), Timezone: request.PostFormValue("timezone")}
-	added, err := c.dependencies.Sites.Add(request.Context(), in)
+	added, err := c.dependencies.Workspace.Sites.Add(request.Context(), in)
 	if err != nil {
-		c.renderNewForm(writer, request, siteFormView{Domain: in.Domain, Timezone: in.Timezone, TeamID: in.TeamID}, err)
+		c.renderNewForm(writer, request, siteFormView{Domain: in.Domain, Timezone: in.Timezone, TeamID: in.TeamID, failure: err})
 		return
 	}
 	http.Redirect(writer, request, "/"+added.Domain+"/settings", http.StatusSeeOther)
 }
 
-func (c *SiteController) renderNewForm(writer http.ResponseWriter, request *http.Request, view siteFormView, failure error) {
+func (c *SiteController) renderNewForm(writer http.ResponseWriter, request *http.Request, view siteFormView) {
 	viewer, _ := viewerFrom(request.Context())
-	teams, err := c.dependencies.Teams.List(request.Context(), viewer.UserID)
+	teams, err := c.dependencies.Workspace.Teams.List(request.Context(), viewer.UserID)
 	if err != nil {
 		c.presentError(writer, request, err)
 		return
@@ -90,27 +91,27 @@ func (c *SiteController) renderNewForm(writer http.ResponseWriter, request *http
 			view.Teams = append(view.Teams, candidate)
 		}
 	}
-	if failure != nil {
-		c.presentFormError(writer, request, siteNewPage, view, siteMessages, failure)
+	if view.failure != nil {
+		c.presentFormError(writer, request, formFailure{page: siteNewPage, data: view, messages: siteMessages, err: view.failure})
 		return
 	}
-	c.render(writer, request, http.StatusOK, siteNewPage, view)
+	c.render(writer, request, page{name: siteNewPage, status: http.StatusOK, data: view})
 }
 
 func (c *SiteController) Settings(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	found, err := c.dependencies.Sites.Find(request.Context(), viewer.UserID, request.PathValue("domain"))
+	found, err := c.dependencies.Workspace.Sites.Find(request.Context(), viewer.UserID, request.PathValue("domain"))
 	if err != nil {
 		c.presentError(writer, request, err)
 		return
 	}
-	snippet := fmt.Sprintf(`<script defer data-domain="%s" src="%s/script.js"></script>`, found.Domain, c.opts.CollectorURL)
-	c.render(writer, request, http.StatusOK, siteSettingsPage, siteSettingsView{Site: found, Snippet: snippet})
+	snippet := fmt.Sprintf(`<script defer data-domain="%s" src="%s/script.js"></script>`, found.Domain, c.options.CollectorURL)
+	c.render(writer, request, page{name: siteSettingsPage, status: http.StatusOK, data: siteSettingsView{Site: found, Snippet: snippet}})
 }
 
 func (c *SiteController) Delete(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	if err := c.dependencies.Sites.Delete(request.Context(), siteservice.SiteRemoval{ActorID: viewer.UserID, Domain: request.PathValue("domain")}); err != nil {
+	if err := c.dependencies.Workspace.Sites.Delete(request.Context(), siteservice.SiteRemoval{ActorID: viewer.UserID, Domain: request.PathValue("domain")}); err != nil {
 		c.presentError(writer, request, err)
 		return
 	}

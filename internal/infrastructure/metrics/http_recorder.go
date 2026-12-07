@@ -27,7 +27,7 @@ func NewHTTPRecorder(registerer prometheus.Registerer) *HTTPRecorder {
 	return recorder
 }
 
-func (h *HTTPRecorder) Record(server, route string, status int, duration time.Duration) {
+func (h *HTTPRecorder) Record(server, route string, status int, delay time.Duration) {
 	h.requests.WithLabelValues(server, route, strconv.Itoa(status)).Inc()
-	h.duration.WithLabelValues(server, route).Observe(duration.Seconds())
+	h.duration.WithLabelValues(server, route).Observe(delay.Seconds())
 }

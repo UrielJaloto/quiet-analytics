@@ -72,7 +72,7 @@ func (s script) converse(connection net.Conn) {
 }
 
 func sendThrough(addr string, authentication smtp.Auth) error {
-	return transport{timeout: 300 * time.Millisecond}.send(addr, authentication, "noreply@q.example", []string{"ana@example.com"}, []byte("Subject: x\r\n\r\nbody\r\n"))
+	return transport{timeout: 300 * time.Millisecond, clock: wallClock{}}.sendMessage(addr, authentication, envelope{from: "noreply@q.example", to: []string{"ana@example.com"}, content: []byte("Subject: x\r\n\r\nbody\r\n")})
 }
 
 func TestTransport_Delivers(t *testing.T) {
@@ -85,10 +85,10 @@ func TestTransport_Delivers(t *testing.T) {
 
 func TestTransport_Failures(t *testing.T) {
 	cases := []struct {
-		name   string
-		addr   string
-		auth   smtp.Auth
-		reason string
+		name           string
+		addr           string
+		authentication smtp.Auth
+		reason         string
 	}{
 		{"unreachable", "127.0.0.1:1", nil, "dial tcp"},
 		{"silent server", script{silent: true}.serve(t), nil, "timeout"},
@@ -101,7 +101,7 @@ func TestTransport_Failures(t *testing.T) {
 		{"message refused", script{banner: "220 test", replies: map[string]string{"END": "552 too big"}}.serve(t), nil, "552"},
 	}
 	for _, testCase := range cases {
-		err := sendThrough(testCase.addr, testCase.auth)
+		err := sendThrough(testCase.addr, testCase.authentication)
 
 		if err == nil || !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(testCase.reason)) {
 			t.Errorf("%s: send = %v, want an error mentioning %q", testCase.name, err, testCase.reason)

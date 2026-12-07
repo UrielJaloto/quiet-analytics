@@ -141,10 +141,10 @@ func TestE2E_LoginRateLimit(t *testing.T) {
 	}
 }
 
-func registeredEmail(t *testing.T, s *stack) string {
+func registeredEmail(t *testing.T, running *stack) string {
 	t.Helper()
 	email := uniqueEmail()
-	newBrowser(t, s.API).signUp(email)
+	newBrowser(t, running.API).signUp(email)
 	return email
 }
 

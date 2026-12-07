@@ -37,7 +37,7 @@ func TestParseKeyName_Limits(t *testing.T) {
 }
 
 func TestNewSecret_Format(t *testing.T) {
-	got := NewSecret(token.New([token.Size]byte{}))
+	got := NewSecret(token.NewToken([token.Size]byte{}))
 
 	if got != zeroSecret || len(got) != 46 {
 		t.Errorf("NewSecret = %q (%d chars), want %q (46 chars)", got, len(got), zeroSecret)
@@ -51,7 +51,7 @@ func TestSecret_Prefix(t *testing.T) {
 }
 
 func TestParseSecret_Valid_RoundTrips(t *testing.T) {
-	want := NewSecret(token.New([token.Size]byte{5, 6, 7}))
+	want := NewSecret(token.NewToken([token.Size]byte{5, 6, 7}))
 
 	got, err := ParseSecret(string(want))
 
@@ -61,7 +61,7 @@ func TestParseSecret_Valid_RoundTrips(t *testing.T) {
 }
 
 func TestParseSecret_Invalid(t *testing.T) {
-	valid := token.New([token.Size]byte{5}).String()
+	valid := token.NewToken([token.Size]byte{5}).String()
 	inputs := map[string]string{
 		"empty":           "",
 		"prefix only":     "qa_",
@@ -83,15 +83,15 @@ func TestParseSecret_Invalid(t *testing.T) {
 }
 
 func TestSecret_Hash_IsTokenHash(t *testing.T) {
-	tok := token.New([token.Size]byte{9})
+	issued := token.NewToken([token.Size]byte{9})
 
-	if got := NewSecret(tok).Hash(); got != tok.Hash() {
-		t.Errorf("Hash = %s, want %s", got, tok.Hash())
+	if got := NewSecret(issued).Hash(); got != issued.Hash() {
+		t.Errorf("Hash = %s, want %s", got, issued.Hash())
 	}
 }
 
 func TestSecret_Issue_SetsPrefixAndHash(t *testing.T) {
-	secret := NewSecret(token.New([token.Size]byte{}))
+	secret := NewSecret(token.NewToken([token.Size]byte{}))
 
 	got := secret.Issue("t1", "ci")
 

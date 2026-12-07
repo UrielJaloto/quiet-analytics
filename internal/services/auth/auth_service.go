@@ -27,7 +27,7 @@ type PasswordHasher interface {
 }
 
 type TokenGenerator interface {
-	New() token.Token
+	NewToken() token.Token
 }
 
 type Clock interface {
@@ -73,7 +73,7 @@ func (s *AuthService) SignIn(ctx context.Context, in Credentials) (SignedIn, err
 	if err := s.verify(user.PasswordHash, in.Password); err != nil {
 		return SignedIn{}, err
 	}
-	secrets := account.SessionSecrets{Token: s.tokens.New(), CSRF: s.tokens.New()}
+	secrets := account.SessionSecrets{Token: s.tokens.NewToken(), CSRF: s.tokens.NewToken()}
 	session := account.NewSession(user, secrets, s.clock.Now())
 	if err := s.sessions.Create(ctx, session); err != nil {
 		return SignedIn{}, fmt.Errorf("create session: %w", err)

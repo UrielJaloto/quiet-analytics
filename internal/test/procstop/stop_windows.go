@@ -19,7 +19,11 @@ func Stop(process *os.Process) error {
 	if err := process.Signal(syscall.Signal(0)); !errors.Is(err, syscall.EWINDOWS) {
 		return err
 	}
-	if succeeded, _, err := generateConsoleCtrlEvent.Call(ctrlBreakEvent, uintptr(process.Pid)); succeeded == 0 {
+	return sendBreak(process.Pid)
+}
+
+func sendBreak(groupID int) error {
+	if succeeded, _, err := generateConsoleCtrlEvent.Call(ctrlBreakEvent, uintptr(groupID)); succeeded == 0 {
 		return err
 	}
 	return nil

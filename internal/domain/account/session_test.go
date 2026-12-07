@@ -9,7 +9,7 @@ import (
 
 func TestNewSession_SetsHashAndExpiry(t *testing.T) {
 	user := User{ID: "u1", Email: "ana@example.com"}
-	secrets := SessionSecrets{Token: token.New([token.Size]byte{1}), CSRF: token.New([token.Size]byte{2})}
+	secrets := SessionSecrets{Token: token.NewToken([token.Size]byte{1}), CSRF: token.NewToken([token.Size]byte{2})}
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 
 	got := NewSession(user, secrets, now)
@@ -48,7 +48,7 @@ func TestSession_Active_Boundaries(t *testing.T) {
 }
 
 func TestNewResetToken_ValidOneHour(t *testing.T) {
-	secret := token.New([token.Size]byte{3})
+	secret := token.NewToken([token.Size]byte{3})
 	now := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 
 	got := NewResetToken("u1", secret, now)

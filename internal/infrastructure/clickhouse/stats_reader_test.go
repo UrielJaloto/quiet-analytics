@@ -13,7 +13,6 @@ import (
 
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/report"
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/site"
-	"github.com/UrielJaloto/quiet-analytics/internal/domain/traffic"
 	reportservice "github.com/UrielJaloto/quiet-analytics/internal/services/report"
 )
 
@@ -181,7 +180,7 @@ func TestStats_ClosedConn_WrapsErrors(t *testing.T) {
 	}
 }
 
-func localQuery(t *testing.T, kind report.PeriodKind, from time.Time, days int, filters ...report.Filter) report.Query {
+func localQuery(t *testing.T, kind string, from time.Time, days int, filters ...report.Filter) report.Query {
 	t.Helper()
 	timezone, err := site.ParseTimezone("America/Sao_Paulo")
 	if err != nil {
@@ -282,7 +281,7 @@ func TestBreakdown_Pagination(t *testing.T) {
 	for index := range 12 {
 		for visit := 0; visit < 12-index; visit++ {
 			id := index*20 + visit
-			fixtures = append(fixtures, fixture{id: id, visitor: string(rune('a' + visit)), session: id, pathname: traffic.Pathname(fmt.Sprintf("/p%02d", index)), at: at(10, 0)})
+			fixtures = append(fixtures, fixture{id: id, visitor: string(rune('a' + visit)), session: id, pathname: fmt.Sprintf("/p%02d", index), at: at(10, 0)})
 		}
 	}
 	connection := statsConn(t, fixtures...)

@@ -45,11 +45,11 @@ func (p pingerStub) Ping(context.Context) error {
 }
 
 func signedInDependencies() Dependencies {
-	return Dependencies{Auth: authenticatorStub{viewer: testViewer}, Stats: http.NotFoundHandler()}
+	return Dependencies{Accounts: Accounts{Authenticator: authenticatorStub{viewer: testViewer}}, Operations: Operations{Stats: http.NotFoundHandler()}}
 }
 
 func newTestHandler(dependencies Dependencies) http.Handler {
-	return New(dependencies, Options{BaseURL: baseURL, CollectorURL: "https://c.example"}, RouterMiddleware{})
+	return NewRouter(dependencies, Options{BaseURL: baseURL, CollectorURL: "https://c.example"}, RouterMiddleware{})
 }
 
 type request struct {

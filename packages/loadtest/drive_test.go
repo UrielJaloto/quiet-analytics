@@ -19,24 +19,24 @@ func TestVisitorIP(t *testing.T) {
 
 func TestDrive_CountsAcceptedPerVisitor(t *testing.T) {
 	var calls atomic.Int64
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Forwarded-For") == "" || r.URL.Path != "/api/event" {
-			w.WriteHeader(http.StatusBadRequest)
+	collector := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("X-Forwarded-For") == "" || incoming.URL.Path != "/api/event" {
+			response.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		if calls.Add(1)%2 == 0 {
-			w.WriteHeader(http.StatusTooManyRequests)
+			response.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		response.WriteHeader(http.StatusAccepted)
 	}))
 	defer collector.Close()
 
 	got := drive(context.Background(), collector.Client(), driveConfig{collector: collector.URL, domain: "load.example.com", visitors: 3, duration: 100 * time.Millisecond, concurrency: 4})
 
 	rejected := 0
-	for _, s := range got.samples {
-		if s.status == http.StatusTooManyRequests {
+	for _, measured := range got.samples {
+		if measured.status == http.StatusTooManyRequests {
 			rejected++
 		}
 	}
@@ -51,9 +51,9 @@ func TestDrive_UnreachableCollector_RecordsTransportErrors(t *testing.T) {
 	if got.acceptedTotal() != 0 {
 		t.Errorf("accepted %d from an unreachable collector", got.acceptedTotal())
 	}
-	for _, s := range got.samples {
-		if s.status != 0 {
-			t.Errorf("status %d, want transport error", s.status)
+	for _, measured := range got.samples {
+		if measured.status != 0 {
+			t.Errorf("status %d, want transport error", measured.status)
 		}
 	}
 }

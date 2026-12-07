@@ -15,7 +15,7 @@ var (
 	saoPaulo    = mustTimezone("America/Sao_Paulo")
 	paulistaNow = time.Date(2026, 11, 3, 14, 30, 0, 0, saoPaulo.Location())
 	exampleSite = site.Site{ID: "s1", TeamID: "t1", Domain: "example.com", Timezone: saoPaulo}
-	readerU1    = site.UserPrincipal("u1")
+	firstReader = site.UserPrincipal("u1")
 )
 
 func mustTimezone(name string) site.Timezone {
@@ -43,7 +43,7 @@ func newFixture() fixture {
 }
 
 func scope(period string, filters ...string) Scope {
-	return Scope{Principal: readerU1, Domain: "example.com", Period: report.PeriodQuery{Kind: period}, Filters: filters}
+	return Scope{Principal: firstReader, Domain: "example.com", Period: report.PeriodQuery{Kind: period}, Filters: filters}
 }
 
 func TestAggregate_DefaultMetrics_WithChange(t *testing.T) {
@@ -165,7 +165,7 @@ func TestRealtime_ReturnsVisitors(t *testing.T) {
 	fixture := newFixture()
 	fixture.stats.visitors = 7
 
-	got, err := fixture.service.Realtime(context.Background(), RealtimeRequest{Principal: readerU1, Domain: "example.com"})
+	got, err := fixture.service.Realtime(context.Background(), RealtimeRequest{Principal: firstReader, Domain: "example.com"})
 
 	want := report.Period{Kind: report.Realtime, From: paulistaNow.Add(-5 * time.Minute), To: paulistaNow}
 	if err != nil || got != 7 {
@@ -191,7 +191,7 @@ func TestRealtime_NotAuthorized_ReturnsSiteNotFound(t *testing.T) {
 	fixture := newFixture()
 	fixture.sites.err = site.ErrSiteNotFound
 
-	got, err := fixture.service.Realtime(context.Background(), RealtimeRequest{Principal: readerU1, Domain: "example.com"})
+	got, err := fixture.service.Realtime(context.Background(), RealtimeRequest{Principal: firstReader, Domain: "example.com"})
 
 	if err != site.ErrSiteNotFound || got != 0 || len(fixture.stats.periods) != 0 {
 		t.Errorf("Realtime = %d, %v, reads %d; want 0, ErrSiteNotFound, 0", got, err, len(fixture.stats.periods))
@@ -201,7 +201,7 @@ func TestRealtime_NotAuthorized_ReturnsSiteNotFound(t *testing.T) {
 func TestReportService_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		call        func(s *ReportService) error
 		wantMessage string
 	}{
@@ -212,11 +212,11 @@ func TestReportService_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := testCase.call(setup.service)
+			err := testCase.call(fixture.service)
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("error = %v, want %q", err, testCase.wantMessage)
@@ -231,7 +231,7 @@ func aggregate(service *ReportService) error {
 }
 
 func realtime(service *ReportService) error {
-	_, err := service.Realtime(context.Background(), RealtimeRequest{Principal: readerU1, Domain: "example.com"})
+	_, err := service.Realtime(context.Background(), RealtimeRequest{Principal: firstReader, Domain: "example.com"})
 	return err
 }
 

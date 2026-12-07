@@ -25,8 +25,8 @@ type Hit struct {
 	Domain   site.Domain
 	Name     EventName
 	Page     traffic.PageURL
-	Referrer traffic.Referrer
-	Device   traffic.Device
+	Referrer string
+	Device   string
 }
 
 func NewHit(raw RawHit) (Hit, error) {
@@ -58,7 +58,7 @@ func invalidHit(cause error) error {
 	return fmt.Errorf("%w: %w", ErrInvalidHit, cause)
 }
 
-func externalReferrer(domain site.Domain, raw string) traffic.Referrer {
+func externalReferrer(domain site.Domain, raw string) string {
 	referrer := traffic.ParseReferrer(raw)
 	if domain.Covers(string(referrer)) {
 		return ""

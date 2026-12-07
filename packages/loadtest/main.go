@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+const (
+	defaultVisitors    = 2000
+	defaultDuration    = 60 * time.Second
+	defaultConcurrency = 64
+	defaultSettle      = 60 * time.Second
+	defaultWarmup      = 35 * time.Second
+	requestTimeout     = 10 * time.Second
+)
+
 type options struct {
 	collector   string
 	api         string
@@ -25,55 +34,55 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	opts, err := parseOptions(args, stderr)
+func run(parameters []string, stdout, stderr io.Writer) int {
+	choices, err := parseOptions(parameters, stderr)
 	if err != nil {
 		return 2
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := loadTest(ctx, opts, stdout); err != nil {
+	if err := loadTest(ctx, choices, stdout); err != nil {
 		fmt.Fprintln(stderr, "loadtest:", err)
 		return 1
 	}
 	return 0
 }
 
-func parseOptions(args []string, stderr io.Writer) (options, error) {
-	var opts options
+func parseOptions(parameters []string, stderr io.Writer) (options, error) {
+	var choices options
 	flags := flag.NewFlagSet("loadtest", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.StringVar(&opts.collector, "collector", "http://localhost:8081", "collector base URL")
-	flags.StringVar(&opts.api, "api", "http://localhost:8080", "dashboard and Stats API base URL")
-	flags.IntVar(&opts.visitors, "visitors", 2000, "distinct simulated visitors")
-	flags.DurationVar(&opts.duration, "duration", 60*time.Second, "how long to send events")
-	flags.IntVar(&opts.concurrency, "concurrency", 64, "concurrent senders")
-	flags.DurationVar(&opts.settle, "settle", 60*time.Second, "longest wait for the enricher to catch up")
-	flags.DurationVar(&opts.warmup, "warmup", 35*time.Second, "wait after creating the site so every collector knows it")
-	err := flags.Parse(args)
-	return opts, err
+	flags.StringVar(&choices.collector, "collector", "http://localhost:8081", "collector base URL")
+	flags.StringVar(&choices.api, "api", "http://localhost:8080", "dashboard and Stats API base URL")
+	flags.IntVar(&choices.visitors, "visitors", defaultVisitors, "distinct simulated visitors")
+	flags.DurationVar(&choices.duration, "duration", defaultDuration, "how long to send events")
+	flags.IntVar(&choices.concurrency, "concurrency", defaultConcurrency, "concurrent senders")
+	flags.DurationVar(&choices.settle, "settle", defaultSettle, "longest wait for the enricher to catch up")
+	flags.DurationVar(&choices.warmup, "warmup", defaultWarmup, "wait after creating the site so every collector knows it")
+	err := flags.Parse(parameters)
+	return choices, err
 }
 
-func loadTest(ctx context.Context, opts options, stdout io.Writer) error {
-	client := &http.Client{Timeout: 10 * time.Second}
-	target, err := setup(ctx, client, opts.api)
+func loadTest(ctx context.Context, choices options, stdout io.Writer) error {
+	client := &http.Client{Timeout: requestTimeout}
+	target, err := setup(ctx, client, choices.api)
 	if err != nil {
 		return fmt.Errorf("setup: %w", err)
 	}
-	fmt.Fprintf(stdout, "site %s ready, waiting %s for the collectors\n", target.domain, opts.warmup)
+	fmt.Fprintf(stdout, "site %s ready, waiting %s for the collectors\n", target.domain, choices.warmup)
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-time.After(opts.warmup):
+	case <-time.After(choices.warmup):
 	}
 	results := drive(ctx, client, driveConfig{
-		collector:   opts.collector,
+		collector:   choices.collector,
 		domain:      target.domain,
-		visitors:    opts.visitors,
-		duration:    opts.duration,
-		concurrency: opts.concurrency,
+		visitors:    choices.visitors,
+		duration:    choices.duration,
+		concurrency: choices.concurrency,
 	})
 	fmt.Fprint(stdout, report(results))
-	stats := statsClient{http: client, base: opts.api, key: target.key, domain: target.domain, interval: 2 * time.Second}
-	return verify(ctx, stats, results, opts.settle)
+	stats := statsClient{http: client, base: choices.api, key: target.key, domain: target.domain, interval: 2 * time.Second}
+	return verify(ctx, stats, results, choices.settle)
 }

@@ -170,7 +170,7 @@ func TestMain_SIGTERM_ExitsZero(t *testing.T) {
 	}
 	stack := startStack(t, buildBinary(t, "quiet"))
 
-	if err := stack.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+	if err := stack.command.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,6 +220,7 @@ func TestMain_BrokenRoleDependencies_ExitOne(t *testing.T) {
 		"clickhouse":     {"QUIET_CLICKHOUSE_URL=clickhouse://quiet:quiet@127.0.0.1:1/quiet?dial_timeout=2s", "enricher"},
 		"site directory": {"QUIET_DATABASE_URL=" + emptyDatabase(t), "collector"},
 		"otlp endpoint":  {"QUIET_OTLP_ENDPOINT=http://%zz", "api"},
+		"clickhouse url": {"QUIET_CLICKHOUSE_URL=clickhouse://%zz", "api"},
 	}
 	binary := buildBinary(t, "quiet")
 	for name, input := range cases {
@@ -345,9 +346,9 @@ func executableName(name string) string {
 }
 
 func command(ctx context.Context, binary string, environment []string, arguments ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, binary, arguments...)
-	cmd.Env = append(append(os.Environ(), "GOCOVERDIR="+processCoverDirectory()), environment...)
-	return cmd
+	command := exec.CommandContext(ctx, binary, arguments...)
+	command.Env = append(append(os.Environ(), "GOCOVERDIR="+processCoverDirectory()), environment...)
+	return command
 }
 
 func processCoverDirectory() string {
@@ -362,18 +363,18 @@ func runBinary(t *testing.T, binary string, environment []string, arguments ...s
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
-	cmd := command(ctx, binary, environment, arguments...)
+	process := command(ctx, binary, environment, arguments...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	process.Stdout, process.Stderr = &stdout, &stderr
 	var exitErr *exec.ExitError
-	if err := cmd.Run(); err != nil && !errors.As(err, &exitErr) {
+	if err := process.Run(); err != nil && !errors.As(err, &exitErr) {
 		t.Fatalf("running quiet: %v", err)
 	}
-	return result{stdout: stdout.String(), stderr: stderr.String(), code: cmd.ProcessState.ExitCode()}
+	return result{stdout: stdout.String(), stderr: stderr.String(), code: process.ProcessState.ExitCode()}
 }
 
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
 	return line
 }
 
@@ -398,7 +399,7 @@ type stack struct {
 	collector string
 	api       string
 	metrics   string
-	cmd       *exec.Cmd
+	command   *exec.Cmd
 	output    *lockedBuffer
 	done      chan struct{}
 }
@@ -410,17 +411,17 @@ func startStack(t *testing.T, binary string, roles ...string) *stack {
 
 func startStackWith(t *testing.T, binary string, environment []string, roles ...string) *stack {
 	t.Helper()
-	s := &stack{collector: "http://" + valueOf(environment, "QUIET_COLLECTOR_ADDR"), api: "http://" + valueOf(environment, "QUIET_API_ADDR"), metrics: "http://" + valueOf(environment, "QUIET_METRICS_ADDR"), output: &lockedBuffer{}, done: make(chan struct{})}
-	s.cmd = command(context.Background(), binary, environment, roles...)
-	s.cmd.Stdout, s.cmd.Stderr = s.output, s.output
-	procstop.Configure(s.cmd)
-	if err := s.cmd.Start(); err != nil {
+	running := &stack{collector: "http://" + valueOf(environment, "QUIET_COLLECTOR_ADDR"), api: "http://" + valueOf(environment, "QUIET_API_ADDR"), metrics: "http://" + valueOf(environment, "QUIET_METRICS_ADDR"), output: &lockedBuffer{}, done: make(chan struct{})}
+	running.command = command(context.Background(), binary, environment, roles...)
+	running.command.Stdout, running.command.Stderr = running.output, running.output
+	procstop.Configure(running.command)
+	if err := running.command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() { s.cmd.Wait(); close(s.done) }()
-	t.Cleanup(func() { s.stop(t) })
-	s.waitHealthy(t)
-	return s
+	go func() { running.command.Wait(); close(running.done) }()
+	t.Cleanup(func() { running.stop(t) })
+	running.waitHealthy(t)
+	return running
 }
 
 func (s *stack) waitHealthy(t *testing.T) {
@@ -438,9 +439,9 @@ func (s *stack) waitHealthy(t *testing.T) {
 
 func (s *stack) stop(t *testing.T) {
 	t.Helper()
-	if err := procstop.Stop(s.cmd.Process); err != nil {
+	if err := procstop.Stop(s.command.Process); err != nil {
 		t.Errorf("stop quiet: %v", err)
-		s.cmd.Process.Kill()
+		s.command.Process.Kill()
 	}
 	if code := s.wait(t); code != 0 {
 		t.Errorf("quiet exited %d after the stop signal\n%s", code, s.output.String())
@@ -451,7 +452,7 @@ func (s *stack) wait(t *testing.T) int {
 	t.Helper()
 	select {
 	case <-s.done:
-		return s.cmd.ProcessState.ExitCode()
+		return s.command.ProcessState.ExitCode()
 	case <-time.After(runTimeout):
 		t.Fatal("quiet did not stop")
 		return -1
@@ -580,7 +581,7 @@ func clickHouseDatabase(t *testing.T) string {
 
 func clickHouseExec(t *testing.T, dsn, query string) {
 	t.Helper()
-	connection, err := clickhouse.Open(context.Background(), dsn)
+	connection, err := clickhouse.NewConn(dsn)
 	if err != nil {
 		t.Fatalf("connect clickhouse: %v", err)
 	}

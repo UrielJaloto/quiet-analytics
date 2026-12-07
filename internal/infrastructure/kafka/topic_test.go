@@ -15,13 +15,13 @@ func TestCreateTopic_CreatesOnce(t *testing.T) {
 	admin := adminClient(t)
 	t.Cleanup(func() { admin.DeleteTopics(context.Background(), topic) })
 
-	created, err := EnsureTopic(ctx, testBrokers(), topic, 3)
+	created, err := NewTopicCreator(testBrokers(), topic, 3).CreateTopic(ctx)
 	if !created || err != nil {
-		t.Fatalf("first EnsureTopic = %v, %v; want true, nil", created, err)
+		t.Fatalf("first CreateTopic = %v, %v; want true, nil", created, err)
 	}
-	created, err = EnsureTopic(ctx, testBrokers(), topic, 3)
+	created, err = NewTopicCreator(testBrokers(), topic, 3).CreateTopic(ctx)
 	if created || err != nil {
-		t.Fatalf("second EnsureTopic = %v, %v; want false, nil", created, err)
+		t.Fatalf("second CreateTopic = %v, %v; want false, nil", created, err)
 	}
 
 	details, err := admin.ListTopics(ctx, topic)
@@ -45,27 +45,27 @@ func TestCreateTopic_Unreachable_ReturnsErr(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, err := EnsureTopic(ctx, []string{"127.0.0.1:1"}, uniqueName(t), 1)
+	_, err := NewTopicCreator([]string{"127.0.0.1:1"}, uniqueName(t), 1).CreateTopic(ctx)
 
 	if err == nil || !strings.HasPrefix(err.Error(), "list topics: ") {
-		t.Errorf("EnsureTopic = %v, want a list topics error", err)
+		t.Errorf("CreateTopic = %v, want a list topics error", err)
 	}
 }
 
 func TestCreateTopic_BadBroker_ReturnsErr(t *testing.T) {
-	_, err := EnsureTopic(context.Background(), []string{"localhost:notaport"}, uniqueName(t), 1)
+	_, err := NewTopicCreator([]string{"localhost:notaport"}, uniqueName(t), 1).CreateTopic(context.Background())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "create topic: ") {
-		t.Errorf("EnsureTopic = %v, want a create topic error", err)
+		t.Errorf("CreateTopic = %v, want a create topic error", err)
 	}
 }
 
 func TestCreateTopic_InvalidPartitions_ReturnsErr(t *testing.T) {
 	topic := uniqueName(t)
 
-	_, err := EnsureTopic(context.Background(), testBrokers(), topic, -5)
+	_, err := NewTopicCreator(testBrokers(), topic, -5).CreateTopic(context.Background())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "create topic: ") {
-		t.Errorf("EnsureTopic = %v, want a create topic error", err)
+		t.Errorf("CreateTopic = %v, want a create topic error", err)
 	}
 }

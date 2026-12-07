@@ -21,7 +21,7 @@ type ResetMailer interface {
 }
 
 type TokenGenerator interface {
-	New() token.Token
+	NewToken() token.Token
 }
 
 type Clock interface {
@@ -58,7 +58,7 @@ func (s *RecoveryService) RequestReset(ctx context.Context, email string) error 
 }
 
 func (s *RecoveryService) sendReset(ctx context.Context, user account.User) error {
-	secret := s.tokens.New()
+	secret := s.tokens.NewToken()
 	if err := s.store.SaveResetToken(ctx, account.NewResetToken(user.ID, secret, s.clock.Now())); err != nil {
 		return fmt.Errorf("save reset token: %w", err)
 	}

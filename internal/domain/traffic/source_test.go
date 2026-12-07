@@ -4,10 +4,10 @@ import "testing"
 
 func TestClassifySource_DirectAndUTM(t *testing.T) {
 	cases := []struct {
-		name string
-		reference  Referrer
-		utm  UTM
-		want Source
+		name      string
+		reference string
+		utm       UTM
+		want      string
 	}{
 		{name: "nothing", reference: "", want: Direct},
 		{name: "utm beats referrer", reference: "google.com", utm: UTM{Source: "newsletter"}, want: "newsletter"},
@@ -23,7 +23,7 @@ func TestClassifySource_DirectAndUTM(t *testing.T) {
 }
 
 func TestClassifySource_KnownHosts(t *testing.T) {
-	cases := map[Referrer]Source{
+	cases := map[string]string{
 		"google.com":           "Google",
 		"google.com.br":        "Google",
 		"google.de":            "Google",
@@ -62,9 +62,9 @@ func TestClassifySource_KnownHosts(t *testing.T) {
 }
 
 func TestClassifySource_PrefixIsNotEnough(t *testing.T) {
-	for _, reference := range []Referrer{"notgoogle.com", "googleblog.com", "news.google.com", "mybing.com", "google"} {
+	for _, reference := range []string{"notgoogle.com", "googleblog.com", "news.google.com", "mybing.com", "google"} {
 		t.Run(string(reference), func(t *testing.T) {
-			if got := ClassifySource(reference, UTM{}); got != Source(reference) {
+			if got := ClassifySource(reference, UTM{}); got != reference {
 				t.Errorf("ClassifySource(%q) = %q, want the host", reference, got)
 			}
 		})

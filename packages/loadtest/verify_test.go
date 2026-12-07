@@ -14,13 +14,13 @@ import (
 func stubStats(t *testing.T, answers ...string) statsClient {
 	t.Helper()
 	var call atomic.Int64
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer qa_key" || r.URL.Query().Get("site_id") != "load.example.com" {
-			w.WriteHeader(http.StatusUnauthorized)
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") != "Bearer qa_key" || incoming.URL.Query().Get("site_id") != "load.example.com" {
+			response.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		index := min(int(call.Add(1))-1, len(answers)-1)
-		fmt.Fprint(w, answers[index])
+		fmt.Fprint(response, answers[index])
 	}))
 	t.Cleanup(server.Close)
 	return statsClient{http: server.Client(), base: server.URL, key: "qa_key", domain: "load.example.com", interval: time.Millisecond}

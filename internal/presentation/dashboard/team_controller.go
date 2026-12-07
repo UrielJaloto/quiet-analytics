@@ -20,8 +20,11 @@ const (
 type TeamManager interface {
 	Create(ctx context.Context, in teamservice.NewTeam) (teamservice.TeamView, error)
 	List(ctx context.Context, actorID string) ([]teamservice.TeamView, error)
-	Members(ctx context.Context, actorID, teamID string) ([]teamservice.MemberView, error)
 	Rename(ctx context.Context, in teamservice.TeamRename) error
+}
+
+type MemberManager interface {
+	Members(ctx context.Context, actorID, teamID string) ([]teamservice.MemberView, error)
 	ChangeRole(ctx context.Context, in teamservice.RoleChange) error
 	RemoveMember(ctx context.Context, in teamservice.MemberRemoval) error
 }
@@ -77,14 +80,14 @@ type TeamController struct {
 }
 
 func (c *TeamController) NewForm(writer http.ResponseWriter, request *http.Request) {
-	c.render(writer, request, http.StatusOK, teamNewPage, formView{})
+	c.render(writer, request, page{name: teamNewPage, status: http.StatusOK, data: formView{}})
 }
 
 func (c *TeamController) Create(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	created, err := c.dependencies.TeamManager.Create(request.Context(), teamservice.NewTeam{ActorID: viewer.UserID, Name: request.PostFormValue("name")})
+	created, err := c.dependencies.Workspace.TeamManager.Create(request.Context(), teamservice.NewTeam{ActorID: viewer.UserID, Name: request.PostFormValue("name")})
 	if err != nil {
-		c.presentFormError(writer, request, teamNewPage, formView{}, teamMessages, err)
+		c.presentFormError(writer, request, formFailure{page: teamNewPage, data: formView{}, messages: teamMessages, err: err})
 		return
 	}
 	http.Redirect(writer, request, "/teams/"+created.ID, http.StatusSeeOther)
@@ -96,51 +99,51 @@ func (c *TeamController) Show(writer http.ResponseWriter, request *http.Request)
 
 func (c *TeamController) Rename(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	c.finish(writer, request, c.dependencies.TeamManager.Rename(request.Context(), teamservice.TeamRename{ActorID: viewer.UserID, TeamID: request.PathValue("id"), Name: request.PostFormValue("name")}))
+	c.finishTeamForm(writer, request, c.dependencies.Workspace.TeamManager.Rename(request.Context(), teamservice.TeamRename{ActorID: viewer.UserID, TeamID: request.PathValue("id"), Name: request.PostFormValue("name")}))
 }
 
 func (c *TeamController) ChangeRole(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
 	change := teamservice.RoleChange{ActorID: viewer.UserID, TeamID: request.PathValue("id"), UserID: request.PathValue("user"), Role: request.PostFormValue("role")}
-	c.finish(writer, request, c.dependencies.TeamManager.ChangeRole(request.Context(), change))
+	c.finishTeamForm(writer, request, c.dependencies.Workspace.MemberManager.ChangeRole(request.Context(), change))
 }
 
 func (c *TeamController) RemoveMember(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
 	removal := teamservice.MemberRemoval{ActorID: viewer.UserID, TeamID: request.PathValue("id"), UserID: request.PathValue("user")}
-	err := c.dependencies.TeamManager.RemoveMember(request.Context(), removal)
+	err := c.dependencies.Workspace.MemberManager.RemoveMember(request.Context(), removal)
 	if err == nil && removal.UserID == viewer.UserID {
 		http.Redirect(writer, request, "/sites", http.StatusSeeOther)
 		return
 	}
-	c.finish(writer, request, err)
+	c.finishTeamForm(writer, request, err)
 }
 
-func (c *TeamController) Invite(writer http.ResponseWriter, r *http.Request) {
-	viewer, _ := viewerFrom(r.Context())
-	request := invitation.InviteRequest{ActorID: viewer.UserID, TeamID: r.PathValue("id"), Email: r.PostFormValue("email"), Role: r.PostFormValue("role")}
-	result, err := c.dependencies.Inviter.Invite(r.Context(), request)
+func (c *TeamController) Invite(writer http.ResponseWriter, incoming *http.Request) {
+	viewer, _ := viewerFrom(incoming.Context())
+	request := invitation.InviteRequest{ActorID: viewer.UserID, TeamID: incoming.PathValue("id"), Email: incoming.PostFormValue("email"), Role: incoming.PostFormValue("role")}
+	result, err := c.dependencies.Workspace.Inviter.Invite(incoming.Context(), request)
 	if err != nil {
-		c.finish(writer, r, err)
+		c.finishTeamForm(writer, incoming, err)
 		return
 	}
 	if result.IsMailed {
-		c.renderTeam(writer, r, teamOutcome{flash: "Invitation sent to " + result.Invitation.Email})
+		c.renderTeam(writer, incoming, teamOutcome{flash: "Invitation sent to " + result.Invitation.Email})
 		return
 	}
-	c.renderTeam(writer, r, teamOutcome{inviteLink: c.opts.BaseURL + result.Link})
+	c.renderTeam(writer, incoming, teamOutcome{inviteLink: c.options.BaseURL + result.Link})
 }
 
 func (c *TeamController) RevokeInvitation(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	c.finish(writer, request, c.dependencies.Inviter.Revoke(request.Context(), invitation.Revocation{ActorID: viewer.UserID, TeamID: request.PathValue("id"), InvitationID: request.PathValue("inv")}))
+	c.finishTeamForm(writer, request, c.dependencies.Workspace.Inviter.Revoke(request.Context(), invitation.Revocation{ActorID: viewer.UserID, TeamID: request.PathValue("id"), InvitationID: request.PathValue("inv")}))
 }
 
 func (c *TeamController) CreateKey(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	created, err := c.dependencies.KeyManager.Create(request.Context(), apikeyservice.NewKey{ActorID: viewer.UserID, TeamID: request.PathValue("id"), Name: request.PostFormValue("name")})
+	created, err := c.dependencies.Workspace.KeyManager.Create(request.Context(), apikeyservice.NewKey{ActorID: viewer.UserID, TeamID: request.PathValue("id"), Name: request.PostFormValue("name")})
 	if err != nil {
-		c.finish(writer, request, err)
+		c.finishTeamForm(writer, request, err)
 		return
 	}
 	c.renderTeam(writer, request, teamOutcome{secret: created.Secret})
@@ -148,19 +151,19 @@ func (c *TeamController) CreateKey(writer http.ResponseWriter, request *http.Req
 
 func (c *TeamController) RevokeKey(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	c.finish(writer, request, c.dependencies.KeyManager.Revoke(request.Context(), apikeyservice.KeyRevocation{ActorID: viewer.UserID, TeamID: request.PathValue("id"), KeyID: request.PathValue("key")}))
+	c.finishTeamForm(writer, request, c.dependencies.Workspace.KeyManager.Revoke(request.Context(), apikeyservice.KeyRevocation{ActorID: viewer.UserID, TeamID: request.PathValue("id"), KeyID: request.PathValue("key")}))
 }
 
-func (c *TeamController) finish(writer http.ResponseWriter, request *http.Request, err error) {
+func (c *TeamController) finishTeamForm(writer http.ResponseWriter, request *http.Request, err error) {
 	if err == nil {
 		http.Redirect(writer, request, "/teams/"+request.PathValue("id"), http.StatusSeeOther)
 		return
 	}
-	if message, missing := teamMissing.find(err); missing {
-		c.render(writer, request, http.StatusNotFound, errorPage, message)
+	if message, missing := teamMissing.findMessage(err); missing {
+		c.render(writer, request, page{name: errorPage, status: http.StatusNotFound, data: message})
 		return
 	}
-	if _, known := teamMessages.find(err); known {
+	if _, known := teamMessages.findMessage(err); known {
 		c.renderTeam(writer, request, teamOutcome{failure: err})
 		return
 	}
@@ -175,16 +178,16 @@ func (c *TeamController) renderTeam(writer http.ResponseWriter, request *http.Re
 	}
 	view.InviteLink, view.Secret = outcome.inviteLink, outcome.secret
 	if outcome.failure != nil {
-		c.presentFormError(writer, request, teamPage, view, teamMessages, outcome.failure)
+		c.presentFormError(writer, request, formFailure{page: teamPage, data: view, messages: teamMessages, err: outcome.failure})
 		return
 	}
-	c.renderFlash(writer, request, http.StatusOK, teamPage, view, outcome.flash)
+	c.render(writer, request, page{name: teamPage, status: http.StatusOK, data: view, flash: outcome.flash})
 }
 
 func (c *TeamController) loadTeam(ctx context.Context, teamID string) (teamView, error) {
 	viewer, _ := viewerFrom(ctx)
 	view := teamView{ViewerID: viewer.UserID}
-	teams, err := c.dependencies.TeamManager.List(ctx, viewer.UserID)
+	teams, err := c.dependencies.Workspace.TeamManager.List(ctx, viewer.UserID)
 	if err != nil {
 		return view, err
 	}
@@ -197,16 +200,16 @@ func (c *TeamController) loadTeam(ctx context.Context, teamID string) (teamView,
 	if !found {
 		return view, team.ErrTeamNotFound
 	}
-	if view.Members, err = c.dependencies.TeamManager.Members(ctx, viewer.UserID, teamID); err != nil {
+	if view.Members, err = c.dependencies.Workspace.MemberManager.Members(ctx, viewer.UserID, teamID); err != nil {
 		return view, err
 	}
 	view.IsAdmin = view.Team.Role == string(team.Admin)
 	if !view.IsAdmin {
 		return view, nil
 	}
-	if view.Invitations, err = c.dependencies.Inviter.Pending(ctx, viewer.UserID, teamID); err != nil {
+	if view.Invitations, err = c.dependencies.Workspace.Inviter.Pending(ctx, viewer.UserID, teamID); err != nil {
 		return view, err
 	}
-	view.Keys, err = c.dependencies.KeyManager.List(ctx, viewer.UserID, teamID)
+	view.Keys, err = c.dependencies.Workspace.KeyManager.List(ctx, viewer.UserID, teamID)
 	return view, err
 }

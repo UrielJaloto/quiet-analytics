@@ -7,32 +7,32 @@ import (
 )
 
 func TestNewToken_AllZeroBytes_Encodes43Chars(t *testing.T) {
-	got := New([Size]byte{})
+	got := NewToken([Size]byte{})
 
 	if got != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" {
-		t.Errorf("New(zero) = %q", got)
+		t.Errorf("NewToken(zero) = %q", got)
 	}
 }
 
 func TestNewToken_AllFFBytes_UsesURLAlphabet(t *testing.T) {
 	var raw [Size]byte
-	for i := range raw {
-		raw[i] = 0xff
+	for index := range raw {
+		raw[index] = 0xff
 	}
 
-	got := New(raw)
+	got := NewToken(raw)
 
 	if want := strings.Repeat("_", 42) + "8"; got.String() != want {
-		t.Errorf("New(0xff) = %q, want %q", got, want)
+		t.Errorf("NewToken(0xff) = %q, want %q", got, want)
 	}
 }
 
 func TestParse_ValidToken_RoundTrips(t *testing.T) {
 	var raw [Size]byte
-	for item := range raw {
-		raw[item] = byte(item)
+	for index := range raw {
+		raw[index] = byte(index)
 	}
-	want := New(raw)
+	want := NewToken(raw)
 
 	got, err := Parse(want.String())
 
@@ -72,8 +72,8 @@ func TestHash_KnownToken_ReturnsSHA256(t *testing.T) {
 }
 
 func TestHash_DifferentTokens_DifferentHashes(t *testing.T) {
-	first := New([Size]byte{1}).Hash()
-	second := New([Size]byte{2}).Hash()
+	first := NewToken([Size]byte{1}).Hash()
+	second := NewToken([Size]byte{2}).Hash()
 
 	if first == second {
 		t.Errorf("hashes of different tokens are equal: %s", first)

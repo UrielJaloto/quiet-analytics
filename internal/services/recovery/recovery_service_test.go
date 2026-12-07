@@ -29,7 +29,7 @@ func newFixture() fixture {
 
 func TestRequestReset_KnownEmail_SavesTokenAndMails(t *testing.T) {
 	fixture := newFixture()
-	secret := token.New([token.Size]byte{1})
+	secret := token.NewToken([token.Size]byte{1})
 
 	err := fixture.service.RequestReset(context.Background(), " ANA@example.com")
 
@@ -80,7 +80,7 @@ func TestRequestReset_NothingLookedUp_ReturnsNil(t *testing.T) {
 func TestRequestReset_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 		wantSent    int
 	}{
@@ -90,14 +90,14 @@ func TestRequestReset_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := setup.service.RequestReset(context.Background(), "ana@example.com")
+			err := fixture.service.RequestReset(context.Background(), "ana@example.com")
 
-			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || len(setup.mailer.sent) != testCase.wantSent {
-				t.Errorf("RequestReset = %v after %d mails; want %q after %d", err, len(setup.mailer.sent), testCase.wantMessage, testCase.wantSent)
+			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || len(fixture.mailer.sent) != testCase.wantSent {
+				t.Errorf("RequestReset = %v after %d mails; want %q after %d", err, len(fixture.mailer.sent), testCase.wantMessage, testCase.wantSent)
 			}
 		})
 	}

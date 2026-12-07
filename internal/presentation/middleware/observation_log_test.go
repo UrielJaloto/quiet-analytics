@@ -9,14 +9,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestRequestLog_Fields(t *testing.T) {
+func TestObservation_LogRequests_Fields(t *testing.T) {
 	var output bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&output, nil))
-	handler := RequestLog("collector", log, func(*http.Request) string { return "/api/event" })(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-		w.Write([]byte("ok"))
+	observation := Observation{Server: "collector", Log: log, Clock: &steppingClock{step: 5 * time.Millisecond}}
+	handler := observation.LogRequests(func(*http.Request) string { return "/api/event" })(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusAccepted)
+		writer.Write([]byte("ok"))
 	}))
 	request := httptest.NewRequest("POST", "/api/event?x=1", strings.NewReader(`{"d":"secret-body"}`))
 	request.Header.Set("User-Agent", "Firefox/1")
@@ -42,7 +44,7 @@ func TestRequestLog_Fields(t *testing.T) {
 			t.Errorf("log line %s leaks %q", output.String(), leaked)
 		}
 	}
-	if line["status"] != float64(202) || line["bytes"] != float64(2) {
-		t.Errorf("status %v bytes %v, want 202 and 2", line["status"], line["bytes"])
+	if line["status"] != float64(202) || line["bytes"] != float64(2) || line["duration_ms"] != float64(5) {
+		t.Errorf("status %v bytes %v duration %v, want 202, 2 and 5", line["status"], line["bytes"], line["duration_ms"])
 	}
 }

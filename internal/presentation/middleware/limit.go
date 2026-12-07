@@ -13,10 +13,10 @@ type Limiter interface {
 	Allow(key string) (bool, time.Duration)
 }
 
-func BodyLimit(count int64) Middleware {
+func BodyLimit(limit int64) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			request.Body = http.MaxBytesReader(writer, request.Body, count)
+			request.Body = http.MaxBytesReader(writer, request.Body, limit)
 			next.ServeHTTP(writer, request)
 		})
 	}

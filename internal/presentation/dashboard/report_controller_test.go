@@ -57,7 +57,7 @@ func (r *reportsStub) Realtime(context.Context, report.RealtimeRequest) (int64, 
 
 func reportHandler(reports *reportsStub) http.Handler {
 	dependencies := signedInDependencies()
-	dependencies.Reports = reports
+	dependencies.Workspace.Reports = reports
 	return newTestHandler(dependencies)
 }
 
@@ -84,7 +84,8 @@ func TestReport_Change_Formatting(t *testing.T) {
 		want      string
 	}{{12, true, "+12%"}, {1, true, "+1%"}, {-5, true, "-5%"}, {0, true, "0%"}, {30, false, "-"}}
 	for _, testCase := range cases {
-		if got := formatChange(testCase.change, testCase.hasChange); got != testCase.want {
+		metric := report.MetricResult{Change: testCase.change, HasChange: testCase.hasChange}
+		if got := formatChange(metric); got != testCase.want {
 			t.Errorf("formatChange(%d, %v) = %q, want %q", testCase.change, testCase.hasChange, got, testCase.want)
 		}
 	}

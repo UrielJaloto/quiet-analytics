@@ -39,7 +39,7 @@ func TestE2E_Privacy_NoIPOrUserAgentStored(t *testing.T) {
 		for _, place := range eventColumnsContaining(t, probe) {
 			t.Errorf("clickhouse events.%s holds %q", place, probe)
 		}
-		if records := topicRecords(t, valueOf(stack.env, "QUIET_KAFKA_TOPIC"), 2); strings.Contains(records, probe) {
+		if records := topicRecords(t, valueOf(stack.environment, "QUIET_KAFKA_TOPIC"), 2); strings.Contains(records, probe) {
 			t.Errorf("topic records hold %q", probe)
 		}
 		if strings.Contains(stack.stdout.String(), probe) {
@@ -111,7 +111,7 @@ func siteIDOf(t *testing.T, domain string) string {
 
 func storedEvents(t *testing.T, siteID string) uint64 {
 	t.Helper()
-	connection, err := clickhouse.Open(context.Background(), clickHouseURL)
+	connection, err := clickhouse.NewConn(clickHouseURL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func postgresTextColumnsContaining(t *testing.T, probe string) []string {
 func eventColumnsContaining(t *testing.T, probe string) []string {
 	t.Helper()
 	ctx := context.Background()
-	connection, err := clickhouse.Open(ctx, clickHouseURL)
+	connection, err := clickhouse.NewConn(clickHouseURL)
 	if err != nil {
 		t.Fatal(err)
 	}

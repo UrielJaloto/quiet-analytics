@@ -42,8 +42,8 @@ type fixture struct {
 	visitor  string
 	session  int
 	name     event.EventName
-	pathname traffic.Pathname
-	source   traffic.Source
+	pathname string
+	source   string
 	country  string
 	browser  string
 	at       time.Time
@@ -167,7 +167,7 @@ func TestWrite_RetriesUntilSuccess(t *testing.T) {
 		waits = append(waits, delay)
 		adminExec(t, "DROP DATABASE "+name+" SYNC")
 		adminExec(t, "CREATE DATABASE "+name)
-		_, err := Migrate(ctx, connection)
+		_, err := NewMigrator(connection).Migrate(ctx)
 		return err
 	}
 	if err := connection.Exec(context.Background(), `CREATE TABLE events (id UInt8) ENGINE = Memory`); err != nil {

@@ -12,8 +12,8 @@ import (
 
 func saltOf(value byte) visitor.Salt {
 	var salt visitor.Salt
-	for item := range salt {
-		salt[item] = value
+	for index := range salt {
+		salt[index] = value
 	}
 	return salt
 }

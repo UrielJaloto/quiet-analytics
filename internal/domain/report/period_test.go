@@ -35,7 +35,7 @@ func localDay(t *testing.T, timezone site.Timezone, value string) time.Time {
 	return parsed
 }
 
-func assertPeriod(t *testing.T, got Period, kind PeriodKind, from, to time.Time) {
+func assertPeriod(t *testing.T, got Period, kind string, from, to time.Time) {
 	t.Helper()
 	if got.Kind != kind || !got.From.Equal(from) || !got.To.Equal(to) {
 		t.Errorf("Period = %s [%s, %s), want %s [%s, %s)", got.Kind, got.From, got.To, kind, from, to)
@@ -47,7 +47,7 @@ func TestParsePeriod_ValidRanges(t *testing.T) {
 	cases := []struct {
 		name     string
 		query    PeriodQuery
-		wantKind PeriodKind
+		wantKind string
 		from, to string
 	}{
 		{name: "day today", query: PeriodQuery{Kind: "day"}, wantKind: Day, from: "2026-11-03", to: "2026-11-04"},
@@ -161,7 +161,7 @@ func TestPrevious_Realtime(t *testing.T) {
 }
 
 func TestInterval_ByKind(t *testing.T) {
-	cases := map[PeriodKind]Interval{Day: Hour, Days7: IntervalDay, Days30: IntervalDay, Month: IntervalDay, Custom: IntervalDay}
+	cases := map[string]string{Day: Hour, Days7: IntervalDay, Days30: IntervalDay, Month: IntervalDay, Custom: IntervalDay}
 	for kind, want := range cases {
 		if got := (Period{Kind: kind}).Interval(); got != want {
 			t.Errorf("Interval(%s) = %s, want %s", kind, got, want)

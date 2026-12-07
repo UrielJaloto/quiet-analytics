@@ -3,6 +3,7 @@ package dashboard
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -75,8 +76,8 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 
 func TestLogin_RateLimited(t *testing.T) {
 	for name, deny := range map[string]func(*Dependencies){
-		"by email": func(dependencies *Dependencies) { dependencies.LoginEmail = limiterStub{} },
-		"by ip":    func(dependencies *Dependencies) { dependencies.LoginIP = limiterStub{} },
+		"by email": func(dependencies *Dependencies) { dependencies.Accounts.LoginEmail = limiterStub{} },
+		"by ip":    func(dependencies *Dependencies) { dependencies.Accounts.LoginIP = limiterStub{} },
 	} {
 		fixture := newAccountFixture()
 		deny(&fixture.dependencies)
@@ -92,9 +93,9 @@ func TestLogin_RateLimited(t *testing.T) {
 func TestLogin_LimiterKeys(t *testing.T) {
 	fixture := newAccountFixture()
 	byEmail, byIP := &recordingLimiter{}, &recordingLimiter{}
-	fixture.dependencies.LoginEmail, fixture.dependencies.LoginIP = byEmail, byIP
+	fixture.dependencies.Accounts.LoginEmail, fixture.dependencies.Accounts.LoginIP = byEmail, byIP
 
-	handler := New(fixture.dependencies, Options{BaseURL: baseURL}, RouterMiddleware{Outer: []middleware.Middleware{middleware.ClientIP(nil)}})
+	handler := NewRouter(fixture.dependencies, Options{BaseURL: baseURL}, RouterMiddleware{Outer: []middleware.Middleware{middleware.ClientIP(nil)}})
 
 	postForm(handler, "/login", url.Values{"email": {"  Ana@Example.COM "}, "password": {"x"}}, false)
 
@@ -117,7 +118,7 @@ func TestForgot_AlwaysSamePage(t *testing.T) {
 	var bodies []string
 	for _, err := range []error{nil, errUnexpected} {
 		fixture := newAccountFixture()
-		fixture.dependencies.Recovery = recoveryStub{err: err}
+		fixture.dependencies.Accounts.Recovery = recoveryStub{err: err}
 
 		response := postForm(fixture.handler(), "/forgot", url.Values{"email": {"ana@example.com"}}, false)
 
@@ -215,5 +216,17 @@ func TestAccountPages_UnexpectedError_500(t *testing.T) {
 		if response.Code != http.StatusInternalServerError || !strings.Contains(response.Body.String(), "something went wrong") {
 			t.Errorf("%s: %d", name, response.Code)
 		}
+	}
+}
+
+func TestLogout_WithoutCookie_ClearsCookieWithoutSigningOut(t *testing.T) {
+	fixture := newAccountFixture()
+	controller := &AccountController{&Dashboard{dependencies: fixture.dependencies}}
+	response := httptest.NewRecorder()
+
+	controller.Logout(response, httptest.NewRequest(http.MethodPost, "/logout", nil))
+
+	if response.Code != http.StatusSeeOther || fixture.signIn.signedOut != "" || !strings.Contains(response.Header().Get("Set-Cookie"), "Max-Age=0") {
+		t.Errorf("POST /logout = %d %v, signed out %q", response.Code, response.Header(), fixture.signIn.signedOut)
 	}
 }

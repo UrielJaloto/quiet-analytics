@@ -8,7 +8,7 @@ import (
 func TestDeviceFromWidth_Boundaries(t *testing.T) {
 	cases := []struct {
 		width float64
-		want  Device
+		want  string
 	}{
 		{width: 0, want: DeviceUnknown},
 		{width: 1, want: Mobile},

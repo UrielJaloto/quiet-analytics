@@ -3,6 +3,7 @@ package geoip
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"encoding/csv"
 	"errors"
@@ -36,18 +37,32 @@ type ipv6Span struct {
 }
 
 type Database struct {
+	path string
 	ipv4 []ipv4Span
 	ipv6 []ipv6Span
 }
 
-func Empty() *Database {
-	return &Database{}
+func NewDatabase(path string) *Database {
+	return &Database{path: path}
 }
 
-func Open(path string) (*Database, error) {
-	if path == "" {
-		return Empty(), nil
+func (d *Database) Open(context.Context) error {
+	if d.path == "" {
+		return nil
 	}
+	loaded, err := loadDatabase(d.path)
+	if err != nil {
+		return err
+	}
+	d.ipv4, d.ipv6 = loaded.ipv4, loaded.ipv6
+	return nil
+}
+
+func (d *Database) Close() error {
+	return nil
+}
+
+func loadDatabase(path string) (*Database, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open geoip: %w", err)
@@ -63,15 +78,15 @@ func Open(path string) (*Database, error) {
 	return parseDatabase(unzipped)
 }
 
-func (d *Database) Country(ip netip.Addr) string {
-	ip = ip.Unmap()
-	if !isPublic(ip) {
+func (d *Database) Country(address netip.Addr) string {
+	address = address.Unmap()
+	if !isPublic(address) {
 		return UnknownCountry
 	}
-	if ip.Is4() {
-		return d.country4(ip.As4())
+	if address.Is4() {
+		return d.country4(address.As4())
 	}
-	return d.country6(ip.As16())
+	return d.country6(address.As16())
 }
 
 func (d *Database) country4(address [4]byte) string {
@@ -91,11 +106,11 @@ func (d *Database) country6(address [16]byte) string {
 	return d.ipv6[index].country
 }
 
-func isPublic(ip netip.Addr) bool {
-	if !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() {
+func isPublic(address netip.Addr) bool {
+	if !address.IsValid() || address.IsUnspecified() || address.IsLoopback() {
 		return false
 	}
-	return !ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast()
+	return !address.IsPrivate() && !address.IsLinkLocalUnicast() && !address.IsLinkLocalMulticast()
 }
 
 func parseDatabase(source io.Reader) (*Database, error) {
@@ -138,11 +153,13 @@ func (d *Database) addSpan(record []string) error {
 }
 
 func (d *Database) sortSpans() {
-	sort.Slice(d.ipv4, func(index, j int) bool { return d.ipv4[index].start < d.ipv4[j].start })
-	sort.Slice(d.ipv6, func(index, j int) bool { return bytes.Compare(d.ipv6[index].start[:], d.ipv6[j].start[:]) < 0 })
+	sort.Slice(d.ipv4, func(first, second int) bool { return d.ipv4[first].start < d.ipv4[second].start })
+	sort.Slice(d.ipv6, func(first, second int) bool {
+		return bytes.Compare(d.ipv6[first].start[:], d.ipv6[second].start[:]) < 0
+	})
 }
 
-func toUint32(ip netip.Addr) uint32 {
-	address := ip.As4()
+func toUint32(clientAddress netip.Addr) uint32 {
+	address := clientAddress.As4()
 	return binary.BigEndian.Uint32(address[:])
 }

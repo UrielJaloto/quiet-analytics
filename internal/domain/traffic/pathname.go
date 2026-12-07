@@ -11,9 +11,7 @@ const (
 	rootPath         = "/"
 )
 
-type Pathname string
-
-func NormalizePath(escaped string) Pathname {
+func NormalizePath(escaped string) string {
 	path := decodePath(escaped)
 	if path == "" {
 		return rootPath
@@ -21,7 +19,7 @@ func NormalizePath(escaped string) Pathname {
 	if len(path) > 1 {
 		path = strings.TrimSuffix(path, "/")
 	}
-	return Pathname(truncateBytes(path, MaximumPathBytes))
+	return truncateBytes(path, MaximumPathBytes)
 }
 
 func decodePath(escaped string) string {

@@ -15,13 +15,13 @@ var _ enrich.SessionStore = (*SessionCounter)(nil)
 
 type mapStore map[string]session.Session
 
-func (m mapStore) Get(key string) (session.Session, bool) {
-	s, found := m[key]
-	return s, found
+func (m mapStore) Find(key string) (session.Session, bool) {
+	stored, found := m[key]
+	return stored, found
 }
 
-func (m mapStore) Put(key string, s session.Session) {
-	m[key] = s
+func (m mapStore) Put(key string, current session.Session) {
+	m[key] = current
 }
 
 func (m mapStore) Sweep(time.Time) int {

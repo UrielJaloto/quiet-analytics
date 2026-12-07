@@ -17,85 +17,39 @@ func lookupIn(values map[string]string) func(string) string {
 }
 
 func TestLoad_Defaults(t *testing.T) {
-	settings, err := Load(nil, lookupIn(nil))
+	settings, err := Load(lookupIn(nil))
 
 	if err != nil {
 		t.Fatalf("Load = %v", err)
 	}
 	checks := map[string][2]any{
-		"command":        {settings.Command, Run},
-		"roles":          {settings.Roles, Roles{Collector: true, Enricher: true, API: true}},
-		"collector addr": {settings.CollectorAddr, ":8081"},
-		"api addr":       {settings.APIAddr, ":8080"},
-		"metrics addr":   {settings.MetricsAddr, ":9090"},
-		"base url":       {settings.BaseURL.String(), "http://localhost:8080"},
-		"collector url":  {settings.CollectorURL.String(), "http://localhost:8081"},
-		"database url":   {settings.DatabaseURL, "postgres://quiet:quiet@localhost:5432/quiet?sslmode=disable"},
-		"clickhouse url": {settings.ClickHouseURL, "clickhouse://quiet:quiet@localhost:9000/quiet"},
-		"brokers":        {settings.KafkaBrokers, []string{"localhost:9092"}},
-		"topic":          {settings.KafkaTopic, "events.raw"},
-		"group":          {settings.KafkaGroup, "quiet-enricher"},
-		"partitions":     {settings.KafkaPartitions, int32(6)},
-		"batch":          {settings.EnrichBatchSize, 1000},
-		"flush":          {settings.EnrichFlushInterval, 2 * time.Second},
-		"geoip":          {settings.GeoIPPath, ""},
-		"proxies":        {settings.TrustedProxies, []netip.Prefix(nil)},
-		"registration":   {settings.Registration, account.OpenRegistration},
-		"smtp host":      {settings.SMTP.Host, ""},
-		"smtp port":      {settings.SMTP.Port, 587},
-		"smtp from":      {settings.SMTP.From.String(), `"quiet-analytics" <noreply@localhost>`},
-		"log level":      {settings.LogLevel, slog.LevelInfo},
-		"otlp":           {settings.OTLPEndpoint, ""},
-		"ratio":          {settings.TraceRatio, 0.05},
-		"shutdown":       {settings.ShutdownTimeout, 15 * time.Second},
+		"collector addr": {settings.Endpoints.CollectorAddr, ":8081"},
+		"api addr":       {settings.Endpoints.APIAddr, ":8080"},
+		"metrics addr":   {settings.Endpoints.MetricsAddr, ":9090"},
+		"base url":       {settings.Endpoints.BaseURL.String(), "http://localhost:8080"},
+		"collector url":  {settings.Endpoints.CollectorURL.String(), "http://localhost:8081"},
+		"database url":   {settings.Stores.DatabaseURL, "postgres://quiet:quiet@localhost:5432/quiet?sslmode=disable"},
+		"clickhouse url": {settings.Stores.ClickHouseURL, "clickhouse://quiet:quiet@localhost:9000/quiet"},
+		"brokers":        {settings.Kafka.Brokers, []string{"localhost:9092"}},
+		"topic":          {settings.Kafka.Topic, "events.raw"},
+		"group":          {settings.Kafka.Group, "quiet-enricher"},
+		"partitions":     {settings.Kafka.Partitions, int32(6)},
+		"batch":          {settings.Enrichment.BatchSize, 1000},
+		"flush":          {settings.Enrichment.FlushInterval, 2 * time.Second},
+		"geoip":          {settings.Enrichment.GeoIPPath, ""},
+		"proxies":        {settings.Access.TrustedProxies, []netip.Prefix(nil)},
+		"registration":   {settings.Access.Registration, account.OpenRegistration},
+		"smtp host":      {settings.Access.SMTP.Host, ""},
+		"smtp port":      {settings.Access.SMTP.Port, 587},
+		"smtp from":      {settings.Access.SMTP.From.String(), `"quiet-analytics" <noreply@localhost>`},
+		"log level":      {settings.Telemetry.LogLevel, slog.LevelInfo},
+		"otlp":           {settings.Telemetry.OTLPEndpoint, ""},
+		"ratio":          {settings.Telemetry.TraceRatio, 0.05},
+		"shutdown":       {settings.Telemetry.ShutdownTimeout, 15 * time.Second},
 	}
 	for name, pair := range checks {
 		if !reflect.DeepEqual(pair[0], pair[1]) {
 			t.Errorf("%s = %#v, want %#v", name, pair[0], pair[1])
-		}
-	}
-}
-
-func TestLoad_Roles(t *testing.T) {
-	cases := []struct {
-		args        []string
-		wantCommand Command
-		wantRoles   Roles
-	}{
-		{args: []string{"collector"}, wantCommand: Run, wantRoles: Roles{Collector: true}},
-		{args: []string{"api", "enricher"}, wantCommand: Run, wantRoles: Roles{Enricher: true, API: true}},
-		{args: []string{"migrate"}, wantCommand: Migrate},
-		{args: []string{"version"}, wantCommand: Version},
-	}
-	for _, testCase := range cases {
-		settings, err := Load(testCase.args, lookupIn(nil))
-
-		if err != nil || settings.Command != testCase.wantCommand || settings.Roles != testCase.wantRoles {
-			t.Errorf("Load(%v) = %s %+v, %v; want %s %+v", testCase.args, settings.Command, settings.Roles, err, testCase.wantCommand, testCase.wantRoles)
-		}
-	}
-}
-
-func TestLoad_Version_IgnoresInvalidVariables(t *testing.T) {
-	settings, err := Load([]string{"version"}, lookupIn(map[string]string{"QUIET_API_ADDR": "bad"}))
-
-	if err != nil || !reflect.DeepEqual(settings, Config{Command: Version}) {
-		t.Errorf("Load = %+v, %v; want only the version command", settings, err)
-	}
-}
-
-func TestLoad_Migrate_ParsesVariables(t *testing.T) {
-	_, err := Load([]string{"migrate"}, lookupIn(map[string]string{"QUIET_API_ADDR": "bad"}))
-
-	if !errors.Is(err, ErrInvalidValue) {
-		t.Errorf("Load = %v, want ErrInvalidValue", err)
-	}
-}
-
-func TestLoad_BadArgs_ReturnsUsage(t *testing.T) {
-	for _, args := range [][]string{{"web"}, {"api", "api"}, {"migrate", "api"}, {"version", "migrate"}} {
-		if _, err := Load(args, lookupIn(nil)); !errors.Is(err, ErrUsage) || err.Error() != Usage {
-			t.Errorf("Load(%v) = %v, want ErrUsage", args, err)
 		}
 	}
 }
@@ -129,34 +83,34 @@ func TestLoad_EveryVariable_Parsed(t *testing.T) {
 		"QUIET_SHUTDOWN_TIMEOUT":      "30s",
 	}
 
-	settings, err := Load([]string{"api"}, lookupIn(environment))
+	settings, err := Load(lookupIn(environment))
 
 	if err != nil {
 		t.Fatalf("Load = %v", err)
 	}
 	checks := map[string][2]any{
-		"collector addr": {settings.CollectorAddr, "127.0.0.1:7001"},
-		"api addr":       {settings.APIAddr, ":7002"},
-		"metrics addr":   {settings.MetricsAddr, "localhost:7003"},
-		"base url":       {settings.BaseURL.String(), "https://stats.example.com/"},
-		"collector url":  {settings.CollectorURL.String(), "https://collect.example.com"},
-		"database url":   {settings.DatabaseURL, "postgres://a:b@db:5432/q"},
-		"clickhouse url": {settings.ClickHouseURL, "clickhouse://a:b@ch:9000/q"},
-		"brokers":        {settings.KafkaBrokers, []string{"k1:9092", "k2:9093"}},
-		"topic":          {settings.KafkaTopic, "events.test-1"},
-		"group":          {settings.KafkaGroup, "group-a"},
-		"partitions":     {settings.KafkaPartitions, int32(12)},
-		"batch":          {settings.EnrichBatchSize, 500},
-		"flush":          {settings.EnrichFlushInterval, 5 * time.Second},
-		"geoip":          {settings.GeoIPPath, "geo.csv.gz"},
-		"proxies":        {settings.TrustedProxies, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}},
-		"registration":   {settings.Registration, account.InviteOnlyRegistration},
-		"smtp":           {[]any{settings.SMTP.Host, settings.SMTP.Port, settings.SMTP.Username, settings.SMTP.Password}, []any{"smtp.example.com", 2525, "user", "pass"}},
-		"smtp from":      {settings.SMTP.From.String(), `"Stats" <stats@example.com>`},
-		"log level":      {settings.LogLevel, slog.LevelDebug},
-		"otlp":           {settings.OTLPEndpoint, "http://otel:4318"},
-		"ratio":          {settings.TraceRatio, 0.5},
-		"shutdown":       {settings.ShutdownTimeout, 30 * time.Second},
+		"collector addr": {settings.Endpoints.CollectorAddr, "127.0.0.1:7001"},
+		"api addr":       {settings.Endpoints.APIAddr, ":7002"},
+		"metrics addr":   {settings.Endpoints.MetricsAddr, "localhost:7003"},
+		"base url":       {settings.Endpoints.BaseURL.String(), "https://stats.example.com/"},
+		"collector url":  {settings.Endpoints.CollectorURL.String(), "https://collect.example.com"},
+		"database url":   {settings.Stores.DatabaseURL, "postgres://a:b@db:5432/q"},
+		"clickhouse url": {settings.Stores.ClickHouseURL, "clickhouse://a:b@ch:9000/q"},
+		"brokers":        {settings.Kafka.Brokers, []string{"k1:9092", "k2:9093"}},
+		"topic":          {settings.Kafka.Topic, "events.test-1"},
+		"group":          {settings.Kafka.Group, "group-a"},
+		"partitions":     {settings.Kafka.Partitions, int32(12)},
+		"batch":          {settings.Enrichment.BatchSize, 500},
+		"flush":          {settings.Enrichment.FlushInterval, 5 * time.Second},
+		"geoip":          {settings.Enrichment.GeoIPPath, "geo.csv.gz"},
+		"proxies":        {settings.Access.TrustedProxies, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fd00::/8")}},
+		"registration":   {settings.Access.Registration, account.InviteOnlyRegistration},
+		"smtp":           {[]any{settings.Access.SMTP.Host, settings.Access.SMTP.Port, settings.Access.SMTP.Username, settings.Access.SMTP.Password}, []any{"smtp.example.com", 2525, "user", "pass"}},
+		"smtp from":      {settings.Access.SMTP.From.String(), `"Stats" <stats@example.com>`},
+		"log level":      {settings.Telemetry.LogLevel, slog.LevelDebug},
+		"otlp":           {settings.Telemetry.OTLPEndpoint, "http://otel:4318"},
+		"ratio":          {settings.Telemetry.TraceRatio, 0.5},
+		"shutdown":       {settings.Telemetry.ShutdownTimeout, 30 * time.Second},
 	}
 	for name, pair := range checks {
 		if !reflect.DeepEqual(pair[0], pair[1]) {
@@ -196,7 +150,7 @@ func TestLoad_InvalidValues_NameVariable(t *testing.T) {
 		{"QUIET_SHUTDOWN_TIMEOUT", "500ms"},
 	}
 	for _, testCase := range cases {
-		_, err := Load(nil, lookupIn(map[string]string{testCase[0]: testCase[1]}))
+		_, err := Load(lookupIn(map[string]string{testCase[0]: testCase[1]}))
 
 		if !errors.Is(err, ErrInvalidValue) || !strings.HasPrefix(err.Error(), testCase[0]+": ") {
 			t.Errorf("%s=%q: Load = %v, want %s: invalid value", testCase[0], testCase[1], err, testCase[0])
@@ -205,7 +159,7 @@ func TestLoad_InvalidValues_NameVariable(t *testing.T) {
 }
 
 func TestLoad_FirstInvalidVariableIsReported(t *testing.T) {
-	_, err := Load(nil, lookupIn(map[string]string{"QUIET_API_ADDR": "x", "QUIET_LOG_LEVEL": "trace"}))
+	_, err := Load(lookupIn(map[string]string{"QUIET_API_ADDR": "x", "QUIET_LOG_LEVEL": "trace"}))
 
 	if err == nil || err.Error() != "QUIET_API_ADDR: invalid value" {
 		t.Errorf("Load = %v, want QUIET_API_ADDR: invalid value", err)
@@ -227,7 +181,7 @@ func TestLoad_Limits_Accepted(t *testing.T) {
 		{"QUIET_SMTP_PORT", "65535"},
 	}
 	for _, testCase := range cases {
-		if _, err := Load(nil, lookupIn(map[string]string{testCase[0]: testCase[1]})); err != nil {
+		if _, err := Load(lookupIn(map[string]string{testCase[0]: testCase[1]})); err != nil {
 			t.Errorf("%s=%s: Load = %v, want nil", testCase[0], testCase[1], err)
 		}
 	}
@@ -236,7 +190,7 @@ func TestLoad_Limits_Accepted(t *testing.T) {
 func TestConfig_SecureCookies(t *testing.T) {
 	cases := map[string]bool{"https://a.example": true, "http://a.example": false}
 	for baseURL, want := range cases {
-		settings, err := Load(nil, lookupIn(map[string]string{"QUIET_BASE_URL": baseURL}))
+		settings, err := Load(lookupIn(map[string]string{"QUIET_BASE_URL": baseURL}))
 
 		if err != nil || settings.SecureCookies() != want {
 			t.Errorf("%s: SecureCookies = %v, %v; want %v", baseURL, settings.SecureCookies(), err, want)

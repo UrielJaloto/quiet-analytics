@@ -28,7 +28,7 @@ func TestReadyz(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		dependencies := signedInDependencies()
-		dependencies.Pingers = testCase.pingers
+		dependencies.Operations.Pingers = testCase.pingers
 		started := time.Now()
 
 		response := getPage(newTestHandler(dependencies), "/readyz", false)

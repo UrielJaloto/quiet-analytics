@@ -17,7 +17,7 @@ type MembershipRepository interface {
 	Memberships(ctx context.Context, userID string) ([]team.Membership, error)
 	Members(ctx context.Context, teamID string) ([]team.Membership, error)
 	UpdateRole(ctx context.Context, teamID string, userID string, role team.Role) error
-	Remove(ctx context.Context, teamID string, userID string) error
+	DeleteMember(ctx context.Context, teamID string, userID string) error
 }
 
 type NewTeam struct {
@@ -171,7 +171,7 @@ func (s *TeamService) RemoveMember(ctx context.Context, in MemberRemoval) error 
 	if err := team.EnsureAdminRemains(members, in.UserID, ""); err != nil {
 		return err
 	}
-	if err := s.members.Remove(ctx, in.TeamID, in.UserID); err != nil {
+	if err := s.members.DeleteMember(ctx, in.TeamID, in.UserID); err != nil {
 		return fmt.Errorf("remove member: %w", err)
 	}
 	return nil

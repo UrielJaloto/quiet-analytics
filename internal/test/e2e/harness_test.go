@@ -140,7 +140,7 @@ func executableName(name string) string {
 	return name
 }
 
-func readEnvironment(name, fallback string) string {
+func envOr(name, fallback string) string {
 	if value := os.Getenv(name); value != "" {
 		return value
 	}
@@ -160,7 +160,7 @@ func uniqueHex() string {
 }
 
 func kafkaBrokers() []string {
-	return strings.Split(readEnvironment("QUIET_TEST_KAFKA_BROKERS", defaultKafkaBrokers), ",")
+	return strings.Split(envOr("QUIET_TEST_KAFKA_BROKERS", defaultKafkaBrokers), ",")
 }
 
 func withPath(raw, name string) (string, error) {
@@ -183,7 +183,7 @@ func postgresExec(databaseURL, sql string, arguments ...any) error {
 }
 
 func createPostgresDatabase() (string, func(), error) {
-	admin := readEnvironment("QUIET_TEST_DATABASE_URL", defaultPostgresURL)
+	admin := envOr("QUIET_TEST_DATABASE_URL", defaultPostgresURL)
 	name := uniqueName()
 	if err := postgresExec(admin, "CREATE DATABASE "+name); err != nil {
 		return "", func() {}, err
@@ -194,7 +194,7 @@ func createPostgresDatabase() (string, func(), error) {
 }
 
 func clickHouseExec(dsn, query string) error {
-	connection, err := clickhouse.Open(context.Background(), dsn)
+	connection, err := clickhouse.NewConn(dsn)
 	if err != nil {
 		return err
 	}
@@ -203,7 +203,7 @@ func clickHouseExec(dsn, query string) error {
 }
 
 func createClickHouseDatabase() (string, func(), error) {
-	admin := readEnvironment("QUIET_TEST_CLICKHOUSE_URL", defaultClickHouse)
+	admin := envOr("QUIET_TEST_CLICKHOUSE_URL", defaultClickHouse)
 	name := uniqueName()
 	if err := clickHouseExec(admin, "CREATE DATABASE "+name); err != nil {
 		return "", func() {}, err
@@ -291,14 +291,14 @@ func (b *lockedBuffer) String() string {
 }
 
 type stack struct {
-	Collector string
-	API       string
-	Metrics   string
-	env       []string
-	cmd       *exec.Cmd
-	stdout    *lockedBuffer
-	done      chan struct{}
-	stopped   bool
+	Collector   string
+	API         string
+	Metrics     string
+	environment []string
+	command     *exec.Cmd
+	stdout      *lockedBuffer
+	done        chan struct{}
+	stopped     bool
 }
 
 func freeAddr(t *testing.T) string {
@@ -343,24 +343,24 @@ func startStack(t *testing.T, extraEnvironment ...string) *stack {
 
 func startProcess(t *testing.T, environment []string, roles ...string) *stack {
 	t.Helper()
-	s := &stack{env: environment, stdout: &lockedBuffer{}, done: make(chan struct{})}
-	s.Collector = "http://" + valueOf(environment, "QUIET_COLLECTOR_ADDR")
-	s.API = "http://" + valueOf(environment, "QUIET_API_ADDR")
-	s.Metrics = "http://" + valueOf(environment, "QUIET_METRICS_ADDR")
-	s.cmd = quietCommand(context.Background(), environment, roles...)
-	s.cmd.Stdout, s.cmd.Stderr = s.stdout, s.stdout
-	procstop.Configure(s.cmd)
-	if err := s.cmd.Start(); err != nil {
+	running := &stack{environment: environment, stdout: &lockedBuffer{}, done: make(chan struct{})}
+	running.Collector = "http://" + valueOf(environment, "QUIET_COLLECTOR_ADDR")
+	running.API = "http://" + valueOf(environment, "QUIET_API_ADDR")
+	running.Metrics = "http://" + valueOf(environment, "QUIET_METRICS_ADDR")
+	running.command = quietCommand(context.Background(), environment, roles...)
+	running.command.Stdout, running.command.Stderr = running.stdout, running.stdout
+	procstop.Configure(running.command)
+	if err := running.command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() { s.cmd.Wait(); close(s.done) }()
+	go func() { running.command.Wait(); close(running.done) }()
 	t.Cleanup(func() {
-		if !s.stopped {
-			s.stop(t)
+		if !running.stopped {
+			running.stop(t)
 		}
 	})
-	s.waitHealthy(t, roles)
-	return s
+	running.waitHealthy(t, roles)
+	return running
 }
 
 func valueOf(environment []string, name string) string {
@@ -407,18 +407,18 @@ func (s *stack) stop(t *testing.T) int {
 	t.Helper()
 	s.stopped = true
 	http.DefaultTransport.(*http.Transport).CloseIdleConnections()
-	if err := procstop.Stop(s.cmd.Process); err != nil {
+	if err := procstop.Stop(s.command.Process); err != nil {
 		t.Errorf("stop quiet: %v", err)
-		s.cmd.Process.Kill()
+		s.command.Process.Kill()
 	}
 	select {
 	case <-s.done:
 	case <-time.After(stopTimeout):
-		s.cmd.Process.Kill()
+		s.command.Process.Kill()
 		<-s.done
 		t.Errorf("quiet did not stop within %s", stopTimeout)
 	}
-	code := s.cmd.ProcessState.ExitCode()
+	code := s.command.ProcessState.ExitCode()
 	if code != 0 {
 		t.Errorf("quiet exited %d\n%s", code, s.stdout.String())
 	}
@@ -428,7 +428,7 @@ func (s *stack) stop(t *testing.T) int {
 func (s *stack) kill(t *testing.T) {
 	t.Helper()
 	s.stopped = true
-	s.cmd.Process.Kill()
+	s.command.Process.Kill()
 	<-s.done
 }
 
@@ -490,11 +490,11 @@ func (b *browser) send(request *http.Request) response {
 	return b.remember(do(b.t, b.client, request))
 }
 
-func (b *browser) remember(r response) response {
-	if match := csrfPattern.FindStringSubmatch(r.body); match != nil {
+func (b *browser) remember(reply response) response {
+	if match := csrfPattern.FindStringSubmatch(reply.body); match != nil {
 		b.csrf = match[1]
 	}
-	return r
+	return reply
 }
 
 func (b *browser) get(path string) response {
@@ -590,9 +590,9 @@ type owner struct {
 	key     string
 }
 
-func newOwner(t *testing.T, s *stack) *owner {
+func newOwner(t *testing.T, running *stack) *owner {
 	t.Helper()
-	siteOwner := &owner{browser: newBrowser(t, s.API), domain: uniqueDomain()}
+	siteOwner := &owner{browser: newBrowser(t, running.API), domain: uniqueDomain()}
 	siteOwner.browser.signUp(uniqueEmail())
 	siteOwner.teamID = siteOwner.browser.addSite(siteOwner.domain)
 	key, answer := siteOwner.browser.createKey(siteOwner.teamID, "e2e")
@@ -617,9 +617,9 @@ func hitBody(domain, page, referrer string) string {
 	return string(encoded)
 }
 
-func sendHit(t *testing.T, s *stack, address, userAgent, body string, headers ...string) response {
+func sendHit(t *testing.T, running *stack, address, userAgent, body string, headers ...string) response {
 	t.Helper()
-	request, _ := http.NewRequest(http.MethodPost, s.Collector+"/api/event", strings.NewReader(body))
+	request, _ := http.NewRequest(http.MethodPost, running.Collector+"/api/event", strings.NewReader(body))
 	request.Header.Set("Content-Type", "text/plain")
 	request.Header.Set("X-Forwarded-For", address)
 	request.Header.Set("User-Agent", userAgent)
@@ -629,25 +629,25 @@ func sendHit(t *testing.T, s *stack, address, userAgent, body string, headers ..
 	return do(t, http.DefaultClient, request)
 }
 
-func pageview(t *testing.T, s *stack, address, domain, path string) {
+func pageview(t *testing.T, running *stack, address, domain, path string) {
 	t.Helper()
-	if answer := sendHit(t, s, address, chromeDesktop, hitBody(domain, "https://"+domain+path, "")); answer.status != http.StatusAccepted {
+	if answer := sendHit(t, running, address, chromeDesktop, hitBody(domain, "https://"+domain+path, "")); answer.status != http.StatusAccepted {
 		t.Fatalf("pageview %s%s = %d %s", domain, path, answer.status, answer.body)
 	}
 }
 
-func apiGet(t *testing.T, s *stack, key, path string) response {
+func apiGet(t *testing.T, running *stack, key, path string) response {
 	t.Helper()
-	request, _ := http.NewRequest(http.MethodGet, s.API+path, nil)
+	request, _ := http.NewRequest(http.MethodGet, running.API+path, nil)
 	if key != "" {
 		request.Header.Set("Authorization", "Bearer "+key)
 	}
 	return do(t, http.DefaultClient, request)
 }
 
-func aggregate(t *testing.T, s *stack, key, domain, query string) map[string]int64 {
+func aggregate(t *testing.T, running *stack, key, domain, query string) map[string]int64 {
 	t.Helper()
-	answer := apiGet(t, s, key, "/api/v1/stats/aggregate?site_id="+domain+"&period=day"+query)
+	answer := apiGet(t, running, key, "/api/v1/stats/aggregate?site_id="+domain+"&period=day"+query)
 	if answer.status != http.StatusOK {
 		t.Fatalf("aggregate = %d %s", answer.status, answer.body)
 	}
@@ -666,9 +666,9 @@ func aggregate(t *testing.T, s *stack, key, domain, query string) map[string]int
 	return values
 }
 
-func breakdown(t *testing.T, s *stack, key, domain, property, query string) []map[string]any {
+func breakdown(t *testing.T, running *stack, key, domain, property, query string) []map[string]any {
 	t.Helper()
-	answer := apiGet(t, s, key, "/api/v1/stats/breakdown?site_id="+domain+"&period=day&property="+property+query)
+	answer := apiGet(t, running, key, "/api/v1/stats/breakdown?site_id="+domain+"&period=day&property="+property+query)
 	if answer.status != http.StatusOK {
 		t.Fatalf("breakdown = %d %s", answer.status, answer.body)
 	}
@@ -681,14 +681,14 @@ func breakdown(t *testing.T, s *stack, key, domain, property, query string) []ma
 	return decoded.Results
 }
 
-func waitForPageviews(t *testing.T, s *stack, key, domain string, want int64) {
+func waitForPageviews(t *testing.T, running *stack, key, domain string, want int64) {
 	t.Helper()
-	eventually(t, startTimeout, func() bool { return aggregate(t, s, key, domain, "")["pageviews"] == want })
+	eventually(t, startTimeout, func() bool { return aggregate(t, running, key, domain, "")["pageviews"] == want })
 }
 
-func metricValue(t *testing.T, s *stack, series string) float64 {
+func metricValue(t *testing.T, running *stack, series string) float64 {
 	t.Helper()
-	for _, line := range strings.Split(fetch(t, s.Metrics+"/metrics").body, "\n") {
+	for _, line := range strings.Split(fetch(t, running.Metrics+"/metrics").body, "\n") {
 		if value, found := strings.CutPrefix(line, series+" "); found {
 			number, _ := strconv.ParseFloat(value, 64)
 			return number

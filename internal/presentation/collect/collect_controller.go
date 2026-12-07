@@ -23,11 +23,11 @@ type Collector interface {
 }
 
 type hitBody struct {
-	D string      `json:"d"`
-	N string      `json:"n"`
-	U string      `json:"u"`
-	R string      `json:"r"`
-	W json.Number `json:"w"`
+	Domain   string      `json:"d"`
+	Name     string      `json:"n"`
+	URL      string      `json:"u"`
+	Referrer string      `json:"r"`
+	Width    json.Number `json:"w"`
 }
 
 type CollectController struct {
@@ -46,7 +46,7 @@ func (c *CollectController) Collect(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	in := ingest.HitInput{
-		Hit:    event.RawHit{Domain: body.D, Name: body.N, URL: body.U, Referrer: body.R, Width: screenWidth(body.W)},
+		Hit:    event.RawHit{Domain: body.Domain, Name: body.Name, URL: body.URL, Referrer: body.Referrer, Width: screenWidth(body.Width)},
 		Client: clientHints(request),
 	}
 	c.present(writer, c.collector.Collect(request.Context(), in))

@@ -19,8 +19,8 @@ type authorizerStub struct {
 	got  []authCall
 }
 
-func (a *authorizerStub) Authorize(_ context.Context, principal site.Principal, host site.Domain) (site.Site, error) {
-	a.got = append(a.got, authCall{principal: principal, domain: host})
+func (a *authorizerStub) Authorize(_ context.Context, caller site.Principal, host site.Domain) (site.Site, error) {
+	a.got = append(a.got, authCall{principal: caller, domain: host})
 	if a.err != nil {
 		return site.Site{}, a.err
 	}
@@ -64,9 +64,9 @@ func (f *statsFake) Timeseries(_ context.Context, query report.Query) ([]report.
 	return f.buckets, f.timeseriesErr
 }
 
-func (f *statsFake) Breakdown(_ context.Context, query report.Query, dimension report.Dimension, paging report.Pagination) ([]report.Row, error) {
+func (f *statsFake) Breakdown(_ context.Context, query report.Query, breakdown report.Dimension, paging report.Pagination) ([]report.Row, error) {
 	f.queries = append(f.queries, query)
-	f.breakdowns = append(f.breakdowns, breakdownCall{dimension: dimension, pagination: paging})
+	f.breakdowns = append(f.breakdowns, breakdownCall{dimension: breakdown, pagination: paging})
 	return f.rows, f.breakdownErr
 }
 

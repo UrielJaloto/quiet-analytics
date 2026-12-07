@@ -19,10 +19,10 @@ type Event struct {
 	SiteID    string
 	Visitor   visitor.Hash
 	Name      EventName
-	Pathname  traffic.Pathname
-	Referrer  traffic.Referrer
+	Pathname  string
+	Referrer  string
 	UTM       traffic.UTM
-	Device    traffic.Device
+	Device    string
 	Client    traffic.Client
 	Timestamp time.Time
 }
@@ -48,8 +48,8 @@ func (e Event) Key() string {
 type EnrichedEvent struct {
 	Event     Event
 	SessionID string
-	EntryPage traffic.Pathname
-	Source    traffic.Source
+	EntryPage string
+	Source    string
 	Medium    string
 	Campaign  string
 }

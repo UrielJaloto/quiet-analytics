@@ -3,11 +3,11 @@ package traffic
 import "math"
 
 const (
-	DeviceUnknown Device = "Unknown"
-	Mobile        Device = "Mobile"
-	Tablet        Device = "Tablet"
-	Laptop        Device = "Laptop"
-	Desktop       Device = "Desktop"
+	DeviceUnknown = "Unknown"
+	Mobile        = "Mobile"
+	Tablet        = "Tablet"
+	Laptop        = "Laptop"
+	Desktop       = "Desktop"
 )
 
 const (
@@ -17,9 +17,7 @@ const (
 	minimumDesktop     = 1440
 )
 
-type Device string
-
-func DeviceFromWidth(weight float64) Device {
+func DeviceFromWidth(weight float64) string {
 	if !isScreenWidth(weight) {
 		return DeviceUnknown
 	}

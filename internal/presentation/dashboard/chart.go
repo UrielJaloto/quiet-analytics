@@ -46,7 +46,7 @@ func peakVisitors(points []report.Point) int64 {
 func polylinePoints(points []report.Point, peak int64) string {
 	pairs := make([]string, len(points))
 	for item, point := range points {
-		pairs[item] = coordinate(xOf(item, len(points))) + "," + coordinate(yOf(point.Visitors, peak))
+		pairs[item] = coordinate(plotX(item, len(points))) + "," + coordinate(plotY(point.Visitors, peak))
 	}
 	return strings.Join(pairs, " ")
 }
@@ -59,18 +59,18 @@ func writeTimeLabels(svg *strings.Builder, points []report.Point, interval strin
 	step := int(math.Ceil(float64(len(points)) / chartLabels))
 	for index := 0; index < len(points); index += step {
 		label := template.HTMLEscapeString(points[index].Start.Format(layout))
-		svg.WriteString(`<text class="x-label" x="` + coordinate(xOf(index, len(points))) + `" y="` + coordinate(labelBaseline) + `">` + label + `</text>`)
+		svg.WriteString(`<text class="x-label" x="` + coordinate(plotX(index, len(points))) + `" y="` + coordinate(labelBaseline) + `">` + label + `</text>`)
 	}
 }
 
-func xOf(index, count int) float64 {
+func plotX(index, count int) float64 {
 	if count == 1 {
 		return chartLeft
 	}
 	return chartLeft + float64(index)*(chartWidth-chartLeft)/float64(count-1)
 }
 
-func yOf(visitors, peak int64) float64 {
+func plotY(visitors, peak int64) float64 {
 	floor := chartHeight - chartBottom
 	if peak == 0 {
 		return floor

@@ -23,7 +23,7 @@ var schemaTables = []string{"users", "user_sessions", "reset_tokens", "teams", "
 func TestMigrate_FreshDatabase_AppliesAll(t *testing.T) {
 	pool := connectTest(t, newTestDatabase(t))
 
-	applied, err := Migrate(context.Background(), pool)
+	applied, err := NewMigrator(pool).Migrate(context.Background())
 
 	if applied != 1 || err != nil {
 		t.Fatalf("Migrate = %d, %v; want 1, nil", applied, err)
@@ -40,7 +40,7 @@ func TestMigrate_FreshDatabase_AppliesAll(t *testing.T) {
 func TestMigrate_SecondRun_NoChange(t *testing.T) {
 	pool := newTestPool(t)
 
-	applied, err := Migrate(context.Background(), pool)
+	applied, err := NewMigrator(pool).Migrate(context.Background())
 
 	if applied != 0 || err != nil {
 		t.Errorf("Migrate = %d, %v; want 0, nil", applied, err)
@@ -56,7 +56,7 @@ func TestMigrate_Concurrent_OneApplies(t *testing.T) {
 
 	for index := range pools {
 		group.Go(func() {
-			counts[index], failures[index] = Migrate(context.Background(), pools[index])
+			counts[index], failures[index] = NewMigrator(pools[index]).Migrate(context.Background())
 		})
 	}
 	group.Wait()
@@ -90,7 +90,7 @@ func TestMigrate_WithoutCreatePrivilege_ReturnsErr(t *testing.T) {
 	name := strings.TrimPrefix(mustParseURL(t, databaseURL).Path, "/")
 	restricted := connectTest(t, databaseURLFor(t, name, url.UserPassword(role, "reader")))
 
-	applied, err := Migrate(context.Background(), restricted)
+	applied, err := NewMigrator(restricted).Migrate(context.Background())
 
 	var postgresErr *pgconn.PgError
 	if applied != 0 || !errors.As(err, &postgresErr) || !strings.HasPrefix(err.Error(), "migrate 0001_schema.sql: ") {
@@ -100,8 +100,8 @@ func TestMigrate_WithoutCreatePrivilege_ReturnsErr(t *testing.T) {
 
 func TestMigrateFrom_BrokenSources_ReturnErr(t *testing.T) {
 	cases := []struct {
-		name    string
-		source  fs.FS
+		name        string
+		source      fs.FS
 		wantMessage string
 	}{
 		{name: "missing folder", source: fstest.MapFS{}, wantMessage: "list migrations: "},
@@ -137,18 +137,23 @@ func TestMigrateFrom_InvalidSQL_RecordsNothing(t *testing.T) {
 }
 
 func TestNewPool_BadURL_ReturnsErr(t *testing.T) {
-	pool, err := Connect(context.Background(), "postgres://%zz", nil)
+	pool, err := NewPool("postgres://%zz", nil)
 
 	if pool != nil || err == nil || !strings.HasPrefix(err.Error(), "parse database url: ") {
-		t.Errorf("Connect = %v, %v; want a parse database url error", pool, err)
+		t.Errorf("NewPool = %v, %v; want a parse database url error", pool, err)
 	}
 }
 
 func TestConnection_Open_Unreachable_ReturnsErr(t *testing.T) {
-	pool, err := Connect(context.Background(), "postgres://quiet:quiet@127.0.0.1:1/quiet", nil)
+	pool, err := NewPool("postgres://quiet:quiet@127.0.0.1:1/quiet", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := NewConnection(pool)
+	defer connection.Close()
 
-	if pool != nil || err == nil || !strings.HasPrefix(err.Error(), "connect postgres: ") {
-		t.Errorf("Connect = %v, %v; want a connect postgres error", pool, err)
+	if err := connection.Open(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "connect postgres: ") {
+		t.Errorf("Open = %v, want a connect postgres error", err)
 	}
 }
 
@@ -162,7 +167,7 @@ func mustParseURL(t *testing.T, raw string) *url.URL {
 }
 
 type countingTracer struct {
-	mutex      sync.Mutex
+	mutex   sync.Mutex
 	queries int
 }
 
@@ -177,9 +182,9 @@ func (c *countingTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQuer
 
 func TestNewPool_Tracer_SeesQueries(t *testing.T) {
 	tracer := &countingTracer{}
-	pool, err := Connect(context.Background(), newTestDatabase(t), tracer)
+	pool, err := NewPool(newTestDatabase(t), tracer)
 	if err != nil {
-		t.Fatalf("Connect = %v", err)
+		t.Fatalf("NewPool = %v", err)
 	}
 	defer pool.Close()
 
@@ -197,10 +202,10 @@ func TestCreatePool_InvalidPoolSize_ReturnsErr(t *testing.T) {
 	}
 	poolConfig.MaxConns = 0
 
-	pool, err := openPool(context.Background(), poolConfig)
+	pool, err := createPool(poolConfig)
 
-	if pool != nil || err == nil {
-		t.Errorf("openPool = %v, %v; want an error for a pool without connections", pool, err)
+	if pool != nil || err == nil || !strings.HasPrefix(err.Error(), "create postgres pool: ") {
+		t.Errorf("createPool = %v, %v; want a create postgres pool error", pool, err)
 	}
 }
 
@@ -208,9 +213,9 @@ func TestNewPool_ConnectTimeout(t *testing.T) {
 	database := newTestDatabase(t)
 	cases := map[string]time.Duration{database: 10 * time.Second, database + "&connect_timeout=3": 3 * time.Second}
 	for databaseURL, want := range cases {
-		pool, err := Connect(context.Background(), databaseURL, nil)
+		pool, err := NewPool(databaseURL, nil)
 		if err != nil {
-			t.Fatalf("Connect = %v", err)
+			t.Fatalf("NewPool = %v", err)
 		}
 
 		got := pool.Config().ConnConfig.ConnectTimeout

@@ -33,9 +33,14 @@ type Settings struct {
 	BaseURL  string
 }
 
+type Clock interface {
+	Now() time.Time
+}
+
 type Mailer struct {
 	settings Settings
-	send     func(addr string, a smtp.Auth, from string, to []string, message []byte) error
+	clock    Clock
+	send     func(address string, authentication smtp.Auth, mail envelope) error
 }
 
 type message struct {
@@ -44,8 +49,8 @@ type message struct {
 	body    []string
 }
 
-func New(s Settings) *Mailer {
-	return &Mailer{settings: s, send: transport{timeout: sendTimeout}.send}
+func NewMailer(settings Settings, clock Clock) *Mailer {
+	return &Mailer{settings: settings, clock: clock, send: transport{timeout: sendTimeout, clock: clock}.sendMessage}
 }
 
 func (m *Mailer) CanSend() bool {
@@ -75,16 +80,16 @@ func (m *Mailer) SendInvitation(ctx context.Context, inv team.Invitation, secret
 	})
 }
 
-func (m *Mailer) deliver(ctx context.Context, message message) error {
+func (m *Mailer) deliver(ctx context.Context, letter message) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	encoded, err := m.encode(message)
+	encoded, err := m.encode(letter)
 	if err != nil {
 		return err
 	}
 	address := net.JoinHostPort(m.settings.Host, strconv.Itoa(m.settings.Port))
-	if err := m.send(address, m.auth(), m.settings.From.Address, []string{message.to}, encoded); err != nil {
+	if err := m.send(address, m.auth(), envelope{from: m.settings.From.Address, to: []string{letter.to}, content: encoded}); err != nil {
 		return fmt.Errorf("send mail: %w", err)
 	}
 	return nil
@@ -97,12 +102,12 @@ func (m *Mailer) auth() smtp.Auth {
 	return smtp.PlainAuth("", m.settings.Username, m.settings.Password, m.settings.Host)
 }
 
-func (m *Mailer) encode(message message) ([]byte, error) {
+func (m *Mailer) encode(letter message) ([]byte, error) {
 	headers := [][2]string{
 		{"From", m.settings.From.String()},
-		{"To", message.to},
-		{"Subject", message.subject},
-		{"Date", time.Now().UTC().Format(time.RFC1123Z)},
+		{"To", letter.to},
+		{"Subject", letter.subject},
+		{"Date", m.clock.Now().UTC().Format(time.RFC1123Z)},
 		{"MIME-Version", "1.0"},
 		{"Content-Type", "text/plain; charset=utf-8"},
 	}
@@ -113,31 +118,37 @@ func (m *Mailer) encode(message message) ([]byte, error) {
 		}
 		encoded.WriteString(header[0] + ": " + header[1] + lineBreak)
 	}
-	encoded.WriteString(lineBreak + strings.Join(message.body, lineBreak) + lineBreak)
+	encoded.WriteString(lineBreak + strings.Join(letter.body, lineBreak) + lineBreak)
 	return []byte(encoded.String()), nil
+}
+
+type envelope struct {
+	from    string
+	to      []string
+	content []byte
 }
 
 type transport struct {
 	timeout time.Duration
+	clock   Clock
 }
 
-func (t transport) send(addr string, authentication smtp.Auth, from string, to []string, message []byte) error {
-	connection, err := (&net.Dialer{Timeout: t.timeout}).Dial("tcp", addr)
+func (t transport) sendMessage(address string, authentication smtp.Auth, mail envelope) error {
+	connection, err := (&net.Dialer{Timeout: t.timeout}).Dial("tcp", address)
 	if err != nil {
 		return err
 	}
-	connection.SetDeadline(time.Now().Add(t.timeout))
-	host, _, _ := net.SplitHostPort(addr)
+	_ = connection.SetDeadline(t.clock.Now().Add(t.timeout))
+	host, _, _ := net.SplitHostPort(address)
 	client, err := smtp.NewClient(connection, host)
 	if err != nil {
-		connection.Close()
-		return err
+		return errors.Join(err, connection.Close())
 	}
 	defer client.Close()
 	if err := secure(client, host, authentication); err != nil {
 		return err
 	}
-	return transfer(client, from, to, message)
+	return transfer(client, mail)
 }
 
 func secure(client *smtp.Client, host string, authentication smtp.Auth) error {
@@ -152,11 +163,11 @@ func secure(client *smtp.Client, host string, authentication smtp.Auth) error {
 	return client.Auth(authentication)
 }
 
-func transfer(client *smtp.Client, from string, to []string, message []byte) error {
-	if err := client.Mail(from); err != nil {
+func transfer(client *smtp.Client, mail envelope) error {
+	if err := client.Mail(mail.from); err != nil {
 		return err
 	}
-	for _, recipient := range to {
+	for _, recipient := range mail.to {
 		if err := client.Rcpt(recipient); err != nil {
 			return err
 		}
@@ -165,7 +176,7 @@ func transfer(client *smtp.Client, from string, to []string, message []byte) err
 	if err != nil {
 		return err
 	}
-	_, writeErr := writer.Write(message)
+	_, writeErr := writer.Write(mail.content)
 	if err := errors.Join(writeErr, writer.Close()); err != nil {
 		return err
 	}

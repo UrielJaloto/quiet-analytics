@@ -122,7 +122,7 @@ func (s *ReportService) Timeseries(ctx context.Context, scope Scope) ([]Point, e
 	if err != nil {
 		return nil, fmt.Errorf("read timeseries: %w", err)
 	}
-	filled := report.FillBuckets(query.Period, buckets)
+	filled := query.Period.FillBuckets(buckets)
 	points := make([]Point, 0, len(filled))
 	for _, bucket := range filled {
 		points = append(points, Point{Start: bucket.Start, Visitors: bucket.Visitors, Pageviews: bucket.Pageviews})
@@ -194,7 +194,7 @@ func toBreakdownRow(row report.Row, dimension report.Dimension) BreakdownRow {
 	return result
 }
 
-func compareTotals(metrics []report.Metric, current, previous report.Totals) []MetricResult {
+func compareTotals(metrics []string, current, previous report.Totals) []MetricResult {
 	results := make([]MetricResult, 0, len(metrics))
 	for _, metric := range metrics {
 		change, hasChange := report.Change(current.Value(metric), previous.Value(metric))

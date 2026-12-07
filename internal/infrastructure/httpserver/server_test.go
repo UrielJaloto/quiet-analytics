@@ -45,7 +45,7 @@ func sleepingHandler(delay time.Duration, started chan<- struct{}) http.Handler 
 func runTask(server *http.Server, shutdown time.Duration) (context.CancelFunc, chan error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Task(server, shutdown)(ctx) }()
+	go func() { done <- NewTask(server, shutdown)(ctx) }()
 	return cancel, done
 }
 
@@ -54,7 +54,7 @@ func discardLogger() *slog.Logger {
 }
 
 func TestNewServer_Timeouts(t *testing.T) {
-	server := New(":0", http.NotFoundHandler(), discardLogger())
+	server := NewServer(":0", http.NotFoundHandler(), discardLogger())
 
 	if server.ReadHeaderTimeout != 5*time.Second || server.ReadTimeout != 10*time.Second || server.WriteTimeout != 30*time.Second {
 		t.Errorf("timeouts = %v %v %v, want 5s 10s 30s", server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout)
@@ -67,7 +67,7 @@ func TestNewServer_Timeouts(t *testing.T) {
 func TestTask_ServesAndDrains(t *testing.T) {
 	address := freeAddress(t)
 	started := make(chan struct{}, 1)
-	cancel, done := runTask(New(address, sleepingHandler(200*time.Millisecond, started), discardLogger()), 5*time.Second)
+	cancel, done := runTask(NewServer(address, sleepingHandler(200*time.Millisecond, started), discardLogger()), 5*time.Second)
 	waitListening(t, address)
 	responses := make(chan int, 1)
 	go func() {
@@ -98,7 +98,7 @@ func TestTask_ListenError(t *testing.T) {
 	}
 	defer listener.Close()
 
-	err = Task(New(listener.Addr().String(), http.NotFoundHandler(), discardLogger()), time.Second)(context.Background())
+	err = NewTask(NewServer(listener.Addr().String(), http.NotFoundHandler(), discardLogger()), time.Second)(context.Background())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "serve ") {
 		t.Errorf("Task = %v, want a serve error", err)
@@ -108,7 +108,7 @@ func TestTask_ListenError(t *testing.T) {
 func TestTask_ShutdownTimeout(t *testing.T) {
 	address := freeAddress(t)
 	started := make(chan struct{}, 1)
-	cancel, done := runTask(New(address, sleepingHandler(5*time.Second, started), discardLogger()), 100*time.Millisecond)
+	cancel, done := runTask(NewServer(address, sleepingHandler(5*time.Second, started), discardLogger()), 100*time.Millisecond)
 	waitListening(t, address)
 	go http.Get("http://" + address)
 

@@ -13,7 +13,7 @@ var ErrInvalidToken = errors.New("invalid token")
 
 type Token string
 
-func New(raw [Size]byte) Token {
+func NewToken(raw [Size]byte) Token {
 	return Token(base64.RawURLEncoding.EncodeToString(raw[:]))
 }
 

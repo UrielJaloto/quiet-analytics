@@ -65,83 +65,84 @@ type AccountController struct {
 }
 
 func (c *AccountController) SignupForm(writer http.ResponseWriter, request *http.Request) {
-	c.render(writer, request, http.StatusOK, signupPage, formView{})
+	c.render(writer, request, page{name: signupPage, status: http.StatusOK, data: formView{}})
 }
 
 func (c *AccountController) Signup(writer http.ResponseWriter, request *http.Request) {
 	in := registration.SignUp{Email: request.PostFormValue("email"), Password: request.PostFormValue("password"), InvitationToken: request.PostFormValue("invitation")}
 	view := formView{Email: in.Email, Invitation: in.InvitationToken}
-	if _, err := c.dependencies.Registrar.Register(request.Context(), in); err != nil {
-		c.presentFormError(writer, request, signupPage, view, accountMessages, err)
+	if _, err := c.dependencies.Accounts.Registrar.Register(request.Context(), in); err != nil {
+		c.presentFormError(writer, request, formFailure{page: signupPage, data: view, messages: accountMessages, err: err})
 		return
 	}
-	signedIn, err := c.dependencies.SignIn.SignIn(request.Context(), auth.Credentials{Email: in.Email, Password: in.Password})
+	signedIn, err := c.dependencies.Accounts.SignIn.SignIn(request.Context(), auth.Credentials{Email: in.Email, Password: in.Password})
 	if err != nil {
 		c.presentError(writer, request, err)
 		return
 	}
-	setSessionCookie(writer, signedIn.Token, signedIn.ExpiresAt, c.opts.SecureCookies)
+	c.options.setSessionCookie(writer, signedIn.Token, signedIn.ExpiresAt)
 	http.Redirect(writer, request, "/sites", http.StatusSeeOther)
 }
 
 func (c *AccountController) LoginForm(writer http.ResponseWriter, request *http.Request) {
-	c.render(writer, request, http.StatusOK, loginPage, formView{})
+	c.render(writer, request, page{name: loginPage, status: http.StatusOK, data: formView{}})
 }
 
 func (c *AccountController) Login(writer http.ResponseWriter, request *http.Request) {
 	credentials := auth.Credentials{Email: request.PostFormValue("email"), Password: request.PostFormValue("password")}
 	view := formView{Email: credentials.Email}
 	if !c.allowLogin(request, credentials.Email) {
-		c.renderMessage(writer, request, http.StatusTooManyRequests, loginPage, view, messageTooManyAttempts)
+		c.render(writer, request, page{name: loginPage, status: http.StatusTooManyRequests, data: view, message: messageTooManyAttempts})
 		return
 	}
-	signedIn, err := c.dependencies.SignIn.SignIn(request.Context(), credentials)
+	signedIn, err := c.dependencies.Accounts.SignIn.SignIn(request.Context(), credentials)
 	if err != nil {
-		c.presentFormError(writer, request, loginPage, view, accountMessages, err)
+		c.presentFormError(writer, request, formFailure{page: loginPage, data: view, messages: accountMessages, err: err})
 		return
 	}
-	setSessionCookie(writer, signedIn.Token, signedIn.ExpiresAt, c.opts.SecureCookies)
+	c.options.setSessionCookie(writer, signedIn.Token, signedIn.ExpiresAt)
 	http.Redirect(writer, request, "/sites", http.StatusSeeOther)
 }
 
 func (c *AccountController) allowLogin(request *http.Request, email string) bool {
-	byEmail, _ := c.dependencies.LoginEmail.Allow(strings.ToLower(strings.TrimSpace(email)))
+	byEmail, _ := c.dependencies.Accounts.LoginEmail.Allow(strings.ToLower(strings.TrimSpace(email)))
 	if !byEmail {
 		return false
 	}
-	byIP, _ := c.dependencies.LoginIP.Allow(middleware.ClientAddr(request.Context()).String())
+	byIP, _ := c.dependencies.Accounts.LoginIP.Allow(middleware.ClientAddr(request.Context()).String())
 	return byIP
 }
 
 func (c *AccountController) Logout(writer http.ResponseWriter, request *http.Request) {
-	cookie, _ := request.Cookie(sessionCookie)
-	if err := c.dependencies.SignIn.SignOut(request.Context(), cookie.Value); err != nil {
-		c.presentError(writer, request, err)
-		return
+	if cookie, err := request.Cookie(sessionCookie); err == nil {
+		if err := c.dependencies.Accounts.SignIn.SignOut(request.Context(), cookie.Value); err != nil {
+			c.presentError(writer, request, err)
+			return
+		}
 	}
-	clearSessionCookie(writer, c.opts.SecureCookies)
+	c.options.clearSessionCookie(writer)
 	http.Redirect(writer, request, "/login", http.StatusSeeOther)
 }
 
 func (c *AccountController) ForgotForm(writer http.ResponseWriter, request *http.Request) {
-	c.render(writer, request, http.StatusOK, forgotPage, formView{})
+	c.render(writer, request, page{name: forgotPage, status: http.StatusOK, data: formView{}})
 }
 
 func (c *AccountController) Forgot(writer http.ResponseWriter, request *http.Request) {
-	if err := c.dependencies.Recovery.RequestReset(request.Context(), request.PostFormValue("email")); err != nil {
+	if err := c.dependencies.Accounts.Recovery.RequestReset(request.Context(), request.PostFormValue("email")); err != nil {
 		c.log.Error("request password reset", "error", err.Error())
 	}
-	c.render(writer, request, http.StatusOK, forgotPage, formView{Notice: messageResetRequested})
+	c.render(writer, request, page{name: forgotPage, status: http.StatusOK, data: formView{Notice: messageResetRequested}})
 }
 
 func (c *AccountController) ResetForm(writer http.ResponseWriter, request *http.Request) {
-	c.render(writer, request, http.StatusOK, resetPage, formView{Token: request.PathValue("token")})
+	c.render(writer, request, page{name: resetPage, status: http.StatusOK, data: formView{Token: request.PathValue("token")}})
 }
 
 func (c *AccountController) Reset(writer http.ResponseWriter, request *http.Request) {
 	in := accountservice.PasswordReset{Token: request.PathValue("token"), Password: request.PostFormValue("password")}
-	if err := c.dependencies.Passwords.ResetPassword(request.Context(), in); err != nil {
-		c.presentFormError(writer, request, resetPage, formView{Token: in.Token}, accountMessages, err)
+	if err := c.dependencies.Accounts.Passwords.ResetPassword(request.Context(), in); err != nil {
+		c.presentFormError(writer, request, formFailure{page: resetPage, data: formView{Token: in.Token}, messages: accountMessages, err: err})
 		return
 	}
 	http.Redirect(writer, request, "/login", http.StatusSeeOther)
@@ -149,21 +150,21 @@ func (c *AccountController) Reset(writer http.ResponseWriter, request *http.Requ
 
 func (c *AccountController) Show(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
-	profile, err := c.dependencies.Passwords.Profile(request.Context(), viewer.UserID)
+	profile, err := c.dependencies.Accounts.Passwords.Profile(request.Context(), viewer.UserID)
 	if err != nil {
 		c.presentError(writer, request, err)
 		return
 	}
-	c.render(writer, request, http.StatusOK, accountPage, formView{Email: profile.Email})
+	c.render(writer, request, page{name: accountPage, status: http.StatusOK, data: formView{Email: profile.Email}})
 }
 
 func (c *AccountController) ChangePassword(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
 	change := accountservice.PasswordChange{UserID: viewer.UserID, Current: request.PostFormValue("current"), New: request.PostFormValue("new")}
-	if err := c.dependencies.Passwords.ChangePassword(request.Context(), change); err != nil {
-		c.presentFormError(writer, request, accountPage, formView{Email: viewer.Email}, accountMessages, err)
+	if err := c.dependencies.Accounts.Passwords.ChangePassword(request.Context(), change); err != nil {
+		c.presentFormError(writer, request, formFailure{page: accountPage, data: formView{Email: viewer.Email}, messages: accountMessages, err: err})
 		return
 	}
-	clearSessionCookie(writer, c.opts.SecureCookies)
+	c.options.clearSessionCookie(writer)
 	http.Redirect(writer, request, "/login", http.StatusSeeOther)
 }

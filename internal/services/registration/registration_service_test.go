@@ -15,7 +15,7 @@ const stubHash = "$argon2id$stub"
 
 var (
 	registeredAt    = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	invitationToken = token.New([token.Size]byte{7})
+	invitationToken = token.NewToken([token.Size]byte{7})
 	invitation      = team.Invitation{
 		ID:        "i1",
 		TeamID:    "t1",
@@ -129,7 +129,7 @@ func TestRegister_EmailTaken_ReturnsErrEmailTaken(t *testing.T) {
 func TestRegister_Open_DependencyFails_WrapsError(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup *fixture, cause error)
+		breakStep   func(f *fixture, cause error)
 		wantMessage string
 		wantCreates int
 	}{
@@ -139,14 +139,14 @@ func TestRegister_Open_DependencyFails_WrapsError(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture(3)
+			fixture := newFixture(3)
 			cause := errors.New("db down")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			_, err := setup.register(account.OpenRegistration, openSignUp())
+			_, err := fixture.register(account.OpenRegistration, openSignUp())
 
-			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || setup.registry.creates() != testCase.wantCreates {
-				t.Errorf("Register = %v after %d creates; want %q after %d", err, setup.registry.creates(), testCase.wantMessage, testCase.wantCreates)
+			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || fixture.registry.creates() != testCase.wantCreates {
+				t.Errorf("Register = %v after %d creates; want %q after %d", err, fixture.registry.creates(), testCase.wantMessage, testCase.wantCreates)
 			}
 		})
 	}
@@ -172,7 +172,7 @@ func TestRegister_Invited_JoinsTeam(t *testing.T) {
 func TestRegister_Invited_ReturnsNotFound(t *testing.T) {
 	cases := []struct {
 		name        string
-		prepare     func(setup *fixture, in *SignUp)
+		prepare     func(f *fixture, in *SignUp)
 		wantLookups int
 	}{
 		{name: "other email", prepare: func(_ *fixture, in *SignUp) { in.Email = "ana@example.com" }, wantLookups: 1},
@@ -182,17 +182,17 @@ func TestRegister_Invited_ReturnsNotFound(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture(9)
+			fixture := newFixture(9)
 			in := invitedSignUp()
-			testCase.prepare(setup, &in)
+			testCase.prepare(fixture, &in)
 
-			got, err := setup.register(account.InviteOnlyRegistration, in)
+			got, err := fixture.register(account.InviteOnlyRegistration, in)
 
 			if !errors.Is(err, team.ErrInvitationNotFound) || got != (Account{}) {
 				t.Errorf("Register = %+v, %v; want ErrInvitationNotFound", got, err)
 			}
-			if setup.registry.creates() != 0 || len(setup.finder.hashes) != testCase.wantLookups {
-				t.Errorf("creates %d, lookups %d; want 0, %d", setup.registry.creates(), len(setup.finder.hashes), testCase.wantLookups)
+			if fixture.registry.creates() != 0 || len(fixture.finder.hashes) != testCase.wantLookups {
+				t.Errorf("creates %d, lookups %d; want 0, %d", fixture.registry.creates(), len(fixture.finder.hashes), testCase.wantLookups)
 			}
 		})
 	}
@@ -201,7 +201,7 @@ func TestRegister_Invited_ReturnsNotFound(t *testing.T) {
 func TestRegister_Invited_DependencyFails_WrapsError(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup *fixture, cause error)
+		breakStep   func(f *fixture, cause error)
 		wantMessage string
 	}{
 		{name: "finder", breakStep: func(setup *fixture, cause error) { setup.finder.err = cause }, wantMessage: "find invitation: db down"},
@@ -210,11 +210,11 @@ func TestRegister_Invited_DependencyFails_WrapsError(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture(9)
+			fixture := newFixture(9)
 			cause := errors.New("db down")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			_, err := setup.register(account.InviteOnlyRegistration, invitedSignUp())
+			_, err := fixture.register(account.InviteOnlyRegistration, invitedSignUp())
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("Register = %v, want %q", err, testCase.wantMessage)

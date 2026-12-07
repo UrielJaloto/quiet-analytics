@@ -8,31 +8,38 @@ import (
 	"time"
 )
 
+const (
+	percent          = 100
+	latencyPrecision = 10 * time.Microsecond
+)
+
+var reportedPercentiles = []int{50, 95, 99}
+
 func percentile(sorted []time.Duration, rank int) time.Duration {
 	if len(sorted) == 0 {
 		return 0
 	}
-	index := (rank*len(sorted)+99)/100 - 1
+	index := (rank*len(sorted)+percent-1)/percent - 1
 	return sorted[max(index, 0)]
 }
 
-func report(r results) string {
-	latencies := make([]time.Duration, 0, len(r.samples))
+func report(found results) string {
+	latencies := make([]time.Duration, 0, len(found.samples))
 	failures := map[int]int{}
-	for _, s := range r.samples {
-		latencies = append(latencies, s.latency)
-		if s.status != http.StatusAccepted {
-			failures[s.status]++
+	for _, measured := range found.samples {
+		latencies = append(latencies, measured.latency)
+		if measured.status != http.StatusAccepted {
+			failures[measured.status]++
 		}
 	}
 	slices.Sort(latencies)
 	var out strings.Builder
 	out.WriteString("| Metric | Value |\n|---|---|\n")
-	fmt.Fprintf(&out, "| Requests | %d |\n", len(r.samples))
-	fmt.Fprintf(&out, "| Accepted events | %d |\n", r.acceptedTotal())
-	fmt.Fprintf(&out, "| Accepted events per second | %.0f |\n", float64(r.acceptedTotal())/r.elapsed.Seconds())
-	for _, rank := range []int{50, 95, 99} {
-		fmt.Fprintf(&out, "| p%d latency | %s |\n", rank, percentile(latencies, rank).Round(10*time.Microsecond))
+	fmt.Fprintf(&out, "| Requests | %d |\n", len(found.samples))
+	fmt.Fprintf(&out, "| Accepted events | %d |\n", found.acceptedTotal())
+	fmt.Fprintf(&out, "| Accepted events per second | %.0f |\n", float64(found.acceptedTotal())/found.elapsed.Seconds())
+	for _, rank := range reportedPercentiles {
+		fmt.Fprintf(&out, "| p%d latency | %s |\n", rank, percentile(latencies, rank).Round(latencyPrecision))
 	}
 	statuses := make([]int, 0, len(failures))
 	for status := range failures {

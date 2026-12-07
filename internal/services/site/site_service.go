@@ -212,13 +212,13 @@ func findTeamSite(found site.Site, teamID string) (site.Site, error) {
 	return found, nil
 }
 
-func toView(s site.Site, membership team.Membership) SiteView {
+func toView(saved site.Site, membership team.Membership) SiteView {
 	return SiteView{
-		ID:        s.ID,
-		TeamID:    s.TeamID,
+		ID:        saved.ID,
+		TeamID:    saved.TeamID,
 		TeamName:  string(membership.TeamName),
-		Domain:    string(s.Domain),
-		Timezone:  s.Timezone.Name(),
+		Domain:    string(saved.Domain),
+		Timezone:  saved.Timezone.Name(),
 		Role:      string(membership.Role),
 		CanManage: membership.Role.Manages(),
 	}

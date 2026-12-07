@@ -27,8 +27,8 @@ func TestRoot_Redirects(t *testing.T) {
 
 func TestRouter_DelegatesStatsAPI(t *testing.T) {
 	dependencies := signedInDependencies()
-	dependencies.Stats = http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusTeapot) })
-	dependencies.StatsRoutes = []string{"GET /api/v1/stats/aggregate"}
+	dependencies.Operations.Stats = http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusTeapot) })
+	dependencies.Operations.StatsRoutes = []string{"GET /api/v1/stats/aggregate"}
 
 	if response := getPage(newTestHandler(dependencies), "/api/v1/stats/aggregate", false); response.Code != http.StatusTeapot {
 		t.Errorf("status = %d, want the stats handler", response.Code)
@@ -83,7 +83,7 @@ func TestSiteSection_Unknown_404(t *testing.T) {
 
 func TestRouted_SeesMatchedPattern(t *testing.T) {
 	dependencies := signedInDependencies()
-	dependencies.StatsRoutes = []string{"GET /api/v1/stats/aggregate"}
+	dependencies.Operations.StatsRoutes = []string{"GET /api/v1/stats/aggregate"}
 	var seen []string
 	capture := func(route func(*http.Request) string) middleware.Middleware {
 		return func(next http.Handler) http.Handler {
@@ -93,7 +93,7 @@ func TestRouted_SeesMatchedPattern(t *testing.T) {
 			})
 		}
 	}
-	handler := New(dependencies, Options{BaseURL: baseURL}, RouterMiddleware{Routed: []middleware.Routed{capture}})
+	handler := NewRouter(dependencies, Options{BaseURL: baseURL}, RouterMiddleware{Routed: []middleware.Routed{capture}})
 
 	for _, path := range []string{"/api/v1/stats/aggregate", "/healthz", "/example.com/settings", "/a/b/c"} {
 		getPage(handler, path, false)

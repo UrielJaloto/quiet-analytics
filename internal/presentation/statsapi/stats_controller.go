@@ -23,8 +23,8 @@ type StatsController struct {
 	log     *slog.Logger
 }
 
-func NewStatsController(reports Reports, log *slog.Logger) *StatsController {
-	return &StatsController{reports: reports, log: log}
+func NewStatsController(reader Reports, log *slog.Logger) *StatsController {
+	return &StatsController{reports: reader, log: log}
 }
 
 func (c *StatsController) Aggregate(writer http.ResponseWriter, request *http.Request) {
@@ -58,11 +58,11 @@ func (c *StatsController) respond(writer http.ResponseWriter, err error, body fu
 	writeJSON(writer, http.StatusOK, body())
 }
 
-func parseScope(r *http.Request) report.Scope {
-	query := r.URL.Query()
+func parseScope(request *http.Request) report.Scope {
+	query := request.URL.Query()
 	period := domainreport.PeriodQuery{Kind: query.Get("period"), Date: query.Get("date"), From: query.Get("from"), To: query.Get("to")}
 	if period.Kind == "" {
 		period.Kind = defaultPeriod
 	}
-	return report.Scope{Principal: teamPrincipal(r), Domain: query.Get("site_id"), Period: period, Filters: query["filter"]}
+	return report.Scope{Principal: teamPrincipal(request), Domain: query.Get("site_id"), Period: period, Filters: query["filter"]}
 }

@@ -77,12 +77,12 @@ func (h *hasherSpy) Matches(encoded string, plain string) (bool, error) {
 }
 
 type tokenSequence struct {
-	n byte
+	counter byte
 }
 
-func (s *tokenSequence) New() token.Token {
-	s.n++
-	return token.New([token.Size]byte{s.n})
+func (s *tokenSequence) NewToken() token.Token {
+	s.counter++
+	return token.NewToken([token.Size]byte{s.counter})
 }
 
 type clockStub struct {

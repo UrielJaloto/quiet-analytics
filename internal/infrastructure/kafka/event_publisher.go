@@ -17,7 +17,7 @@ const (
 )
 
 type IDGenerator interface {
-	New() string
+	NewID() string
 }
 
 type EventPublisher struct {
@@ -43,7 +43,7 @@ func NewEventPublisher(brokers []string, topic string, ids IDGenerator, tracer t
 func (p *EventPublisher) Publish(ctx context.Context, incoming event.Event) error {
 	ctx, span := p.tracer.Start(ctx, "kafka.produce")
 	defer span.End()
-	incoming.ID = p.ids.New()
+	incoming.ID = p.ids.NewID()
 	incoming.Timestamp = incoming.Timestamp.UTC().Truncate(time.Millisecond)
 	message := &kgo.Record{Key: []byte(incoming.Key()), Value: toRecord(incoming).encode()}
 	if err := p.client.ProduceSync(ctx, message).FirstErr(); err != nil {
@@ -52,9 +52,17 @@ func (p *EventPublisher) Publish(ctx context.Context, incoming event.Event) erro
 	return nil
 }
 
-func (p *EventPublisher) Close() {
+func (p *EventPublisher) Open(ctx context.Context) error {
+	if err := p.client.Ping(ctx); err != nil {
+		return fmt.Errorf("reach kafka: %w", err)
+	}
+	return nil
+}
+
+func (p *EventPublisher) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
 	defer cancel()
-	_ = p.client.Flush(ctx)
+	flushed := p.client.Flush(ctx)
 	p.client.Close()
+	return flushed
 }

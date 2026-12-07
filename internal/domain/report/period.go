@@ -8,17 +8,17 @@ import (
 )
 
 const (
-	Day      PeriodKind = "day"
-	Days7    PeriodKind = "7d"
-	Days30   PeriodKind = "30d"
-	Month    PeriodKind = "month"
-	Custom   PeriodKind = "custom"
-	Realtime PeriodKind = "realtime"
+	Day      = "day"
+	Days7    = "7d"
+	Days30   = "30d"
+	Month    = "month"
+	Custom   = "custom"
+	Realtime = "realtime"
 )
 
 const (
-	Hour        Interval = "hour"
-	IntervalDay Interval = "day"
+	Hour        = "hour"
+	IntervalDay = "day"
 )
 
 const (
@@ -30,10 +30,6 @@ const (
 
 var ErrInvalidPeriod = errors.New("invalid period")
 
-type PeriodKind string
-
-type Interval string
-
 type PeriodQuery struct {
 	Kind string
 	Date string
@@ -42,14 +38,14 @@ type PeriodQuery struct {
 }
 
 type Period struct {
-	Kind PeriodKind
+	Kind string
 	From time.Time
 	To   time.Time
 }
 
-type periodRange func(q PeriodQuery, today time.Time) (time.Time, time.Time, error)
+type periodRange func(query PeriodQuery, today time.Time) (time.Time, time.Time, error)
 
-var periodRanges = map[PeriodKind]periodRange{
+var periodRanges = map[string]periodRange{
 	Day:    dayRange,
 	Days7:  lastDaysRange(7),
 	Days30: lastDaysRange(30),
@@ -58,7 +54,7 @@ var periodRanges = map[PeriodKind]periodRange{
 }
 
 func ParsePeriod(query PeriodQuery, timezone site.Timezone, now time.Time) (Period, error) {
-	kind := PeriodKind(query.Kind)
+	kind := query.Kind
 	if kind == "" {
 		kind = Days30
 	}
@@ -85,7 +81,7 @@ func (p Period) Previous() Period {
 	return Period{Kind: p.Kind, From: p.From.AddDate(0, 0, -days), To: p.From}
 }
 
-func (p Period) Interval() Interval {
+func (p Period) Interval() string {
 	if p.Kind == Day {
 		return Hour
 	}

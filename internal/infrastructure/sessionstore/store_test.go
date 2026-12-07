@@ -17,11 +17,11 @@ func at(hour, minute int) time.Time {
 }
 
 func TestStore_PutFind(t *testing.T) {
-	store := New()
+	store := NewStore()
 	stored := session.Session{ID: "a1", StartedAt: at(10, 0), LastSeen: at(10, 5)}
 
 	store.Put("s1:v1", stored)
-	got, ok := store.Get("s1:v1")
+	got, ok := store.Find("s1:v1")
 
 	if !ok || got != stored {
 		t.Errorf("Get = %+v, %v; want %+v, true", got, ok, stored)
@@ -29,7 +29,7 @@ func TestStore_PutFind(t *testing.T) {
 }
 
 func TestStore_GetMissing(t *testing.T) {
-	got, ok := New().Get("s1:v1")
+	got, ok := NewStore().Find("s1:v1")
 
 	if ok || got != (session.Session{}) {
 		t.Errorf("Get = %+v, %v; want zero, false", got, ok)
@@ -37,21 +37,21 @@ func TestStore_GetMissing(t *testing.T) {
 }
 
 func TestStore_Sweep_RemovesIdle(t *testing.T) {
-	store := New()
+	store := NewStore()
 	store.Put("old", session.Session{ID: "a1", LastSeen: at(10, 0)})
 	store.Put("recent", session.Session{ID: "a2", LastSeen: at(10, 40)})
 
 	removed := store.Sweep(at(10, 30))
 
-	_, hasOld := store.Get("old")
-	_, hasRecent := store.Get("recent")
+	_, hasOld := store.Find("old")
+	_, hasRecent := store.Find("recent")
 	if removed != 1 || hasOld || !hasRecent {
 		t.Errorf("Sweep = %d, old kept %v, recent kept %v; want 1, false, true", removed, hasOld, hasRecent)
 	}
 }
 
 func TestStore_Sweep_EqualIsKept(t *testing.T) {
-	store := New()
+	store := NewStore()
 	store.Put("edge", session.Session{ID: "a1", LastSeen: at(10, 30)})
 
 	if removed := store.Sweep(at(10, 30)); removed != 0 || store.Len() != 1 {
@@ -60,7 +60,7 @@ func TestStore_Sweep_EqualIsKept(t *testing.T) {
 }
 
 func TestStore_Clear(t *testing.T) {
-	store := New()
+	store := NewStore()
 	for index := range 3 {
 		store.Put(fmt.Sprintf("k%d", index), session.Session{ID: fmt.Sprintf("a%d", index)})
 	}
@@ -73,14 +73,14 @@ func TestStore_Clear(t *testing.T) {
 }
 
 func TestStore_Concurrent(t *testing.T) {
-	store := New()
+	store := NewStore()
 	var group sync.WaitGroup
 
 	for worker := range 50 {
 		group.Go(func() {
 			key := fmt.Sprintf("k%d", worker)
 			store.Put(key, session.Session{ID: key, LastSeen: at(11, 0)})
-			store.Get(key)
+			store.Find(key)
 			store.Sweep(at(10, 0))
 		})
 	}

@@ -24,9 +24,9 @@ func NewSessionCounter(store enrich.SessionStore, registerer prometheus.Register
 	return counter
 }
 
-func (c *SessionCounter) Put(key string, s session.Session) {
-	if previous, found := c.SessionStore.Get(key); !found || previous.ID != s.ID {
+func (c *SessionCounter) Put(key string, current session.Session) {
+	if previous, found := c.SessionStore.Find(key); !found || previous.ID != current.ID {
 		c.started.Inc()
 	}
-	c.SessionStore.Put(key, s)
+	c.SessionStore.Put(key, current)
 }

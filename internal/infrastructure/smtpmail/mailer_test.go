@@ -9,12 +9,19 @@ import (
 	"net/smtp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/team"
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/token"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/invitation"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/recovery"
 )
+
+type wallClock struct{}
+
+func (wallClock) Now() time.Time {
+	return time.Now()
+}
 
 var (
 	_ recovery.ResetMailer        = (*Mailer)(nil)
@@ -88,10 +95,10 @@ func readData(reader *bufio.Reader) string {
 }
 
 func testMailer(host string, port int) *Mailer {
-	return New(Settings{Host: host, Port: port, From: &mail.Address{Name: "quiet", Address: "noreply@q.example"}, BaseURL: "https://q.example"})
+	return NewMailer(Settings{Host: host, Port: port, From: &mail.Address{Name: "quiet", Address: "noreply@q.example"}, BaseURL: "https://q.example"}, wallClock{})
 }
 
-var secret = token.New([token.Size]byte{7})
+var secret = token.NewToken([token.Size]byte{7})
 
 func TestCanSend(t *testing.T) {
 	if testMailer("", 25).CanSend() || !testMailer("smtp.example", 25).CanSend() {
@@ -136,7 +143,7 @@ func TestSendInvitation_Message(t *testing.T) {
 func TestSend_AuthOnlyWithUsername(t *testing.T) {
 	var auths []smtp.Auth
 	mailer := testMailer("smtp.example", 587)
-	mailer.send = func(_ string, authentication smtp.Auth, _ string, _ []string, _ []byte) error {
+	mailer.send = func(_ string, authentication smtp.Auth, _ envelope) error {
 		auths = append(auths, authentication)
 		return nil
 	}
@@ -153,7 +160,7 @@ func TestSend_AuthOnlyWithUsername(t *testing.T) {
 func TestSend_HeaderInjection(t *testing.T) {
 	mailer := testMailer("smtp.example", 25)
 	sent := false
-	mailer.send = func(string, smtp.Auth, string, []string, []byte) error { sent = true; return nil }
+	mailer.send = func(string, smtp.Auth, envelope) error { sent = true; return nil }
 
 	err := mailer.SendInvitation(context.Background(), team.Invitation{TeamName: "Acme\r\nBcc: x", Email: "bob@example.com"}, secret)
 

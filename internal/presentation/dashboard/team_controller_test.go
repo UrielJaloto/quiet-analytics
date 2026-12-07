@@ -100,7 +100,8 @@ func (k keyDoubles) Revoke(_ context.Context, in apikeyservice.KeyRevocation) er
 
 func teamHandler(doubles *teamDoubles) http.Handler {
 	dependencies := signedInDependencies()
-	dependencies.TeamManager, dependencies.Inviter, dependencies.KeyManager = doubles, doubles, keyDoubles{doubles}
+	dependencies.Workspace.TeamManager, dependencies.Workspace.MemberManager = doubles, doubles
+	dependencies.Workspace.Inviter, dependencies.Workspace.KeyManager = doubles, keyDoubles{doubles}
 	return newTestHandler(dependencies)
 }
 

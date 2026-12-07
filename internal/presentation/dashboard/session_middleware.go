@@ -40,9 +40,9 @@ func (d *Dashboard) session(next http.Handler) http.Handler {
 			next.ServeHTTP(writer, request)
 			return
 		}
-		viewer, err := d.dependencies.Auth.Authenticate(request.Context(), cookie.Value)
+		viewer, err := d.dependencies.Accounts.Authenticator.Authenticate(request.Context(), cookie.Value)
 		if errors.Is(err, account.ErrSessionNotFound) {
-			clearSessionCookie(writer, d.opts.SecureCookies)
+			d.options.clearSessionCookie(writer)
 			next.ServeHTTP(writer, request)
 			return
 		}
@@ -63,10 +63,10 @@ func (d *Dashboard) formLimit(next http.Handler) http.Handler {
 		request.Body = http.MaxBytesReader(writer, request.Body, formBodyLimit)
 		if err := request.ParseForm(); err != nil {
 			if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
-				d.render(writer, request, http.StatusRequestEntityTooLarge, errorPage, messageFormTooLarge)
+				d.render(writer, request, page{name: errorPage, status: http.StatusRequestEntityTooLarge, data: messageFormTooLarge})
 				return
 			}
-			d.render(writer, request, http.StatusBadRequest, errorPage, messageInvalidForm)
+			d.render(writer, request, page{name: errorPage, status: http.StatusBadRequest, data: messageInvalidForm})
 			return
 		}
 		next.ServeHTTP(writer, request)
@@ -76,7 +76,7 @@ func (d *Dashboard) formLimit(next http.Handler) http.Handler {
 func (d *Dashboard) csrf(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodPost && !d.trustedForm(request) {
-			d.render(writer, request, http.StatusForbidden, errorPage, messageInvalidCSRF)
+			d.render(writer, request, page{name: errorPage, status: http.StatusForbidden, data: messageInvalidCSRF})
 			return
 		}
 		next.ServeHTTP(writer, request)
@@ -112,16 +112,16 @@ func requireViewer(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func setSessionCookie(writer http.ResponseWriter, token string, expires time.Time, secure bool) {
+func (o Options) setSessionCookie(writer http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(writer, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", Expires: expires, MaxAge: sessionLifetime,
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: o.SecureCookies, SameSite: http.SameSiteLaxMode,
 	})
 }
 
-func clearSessionCookie(writer http.ResponseWriter, secure bool) {
+func (o Options) clearSessionCookie(writer http.ResponseWriter) {
 	http.SetCookie(writer, &http.Cookie{
 		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+		HttpOnly: true, Secure: o.SecureCookies, SameSite: http.SameSiteLaxMode,
 	})
 }

@@ -37,16 +37,16 @@ func (r *SiteRepository) CountTeamSites(ctx context.Context, teamID string) (int
 	return count, nil
 }
 
-func (r *SiteRepository) Create(ctx context.Context, s site.Site) (site.Site, error) {
-	err := r.pool.QueryRow(ctx, createSiteSQL, s.TeamID, string(s.Domain), s.Timezone.Name()).Scan(&s.ID, &s.CreatedAt)
+func (r *SiteRepository) Create(ctx context.Context, saved site.Site) (site.Site, error) {
+	err := r.pool.QueryRow(ctx, createSiteSQL, saved.TeamID, string(saved.Domain), saved.Timezone.Name()).Scan(&saved.ID, &saved.CreatedAt)
 	if isUniqueViolation(err) {
 		return site.Site{}, site.ErrDomainTaken
 	}
 	if err != nil {
 		return site.Site{}, fmt.Errorf("create site: %w", err)
 	}
-	s.CreatedAt = s.CreatedAt.UTC()
-	return s, nil
+	saved.CreatedAt = saved.CreatedAt.UTC()
+	return saved, nil
 }
 
 func (r *SiteRepository) ListTeamSites(ctx context.Context, teamIDs []string) ([]site.Site, error) {

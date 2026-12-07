@@ -40,9 +40,9 @@ func toRecord(incoming event.Event) record {
 func (r record) event() event.Event {
 	return event.Event{
 		ID: r.ID, SiteID: r.SiteID, Visitor: visitor.Hash(r.Visitor), Name: event.EventName(r.Name),
-		Pathname: traffic.Pathname(r.Pathname), Referrer: traffic.Referrer(r.Referrer),
+		Pathname: r.Pathname, Referrer: r.Referrer,
 		UTM:       traffic.UTM{Source: r.UTMSource, Medium: r.UTMMedium, Campaign: r.UTMCampaign},
-		Device:    traffic.Device(r.Device),
+		Device:    r.Device,
 		Client:    traffic.Client{Country: r.Country, Browser: r.Browser, OS: r.OS},
 		Timestamp: time.UnixMilli(r.Timestamp).UTC(),
 	}

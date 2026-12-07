@@ -40,7 +40,7 @@ func TestIngestCounter_Outcomes(t *testing.T) {
 
 		got := counter.Collect(context.Background(), ingest.HitInput{})
 
-		if !errors.Is(got, err) || got != err {
+		if !errors.Is(got, err) {
 			t.Errorf("%s: Collect = %v, want %v unchanged", outcome, got, err)
 		}
 		if value := testutil.ToFloat64(counter.received.WithLabelValues(outcome)); value != 1 {

@@ -64,23 +64,23 @@ func (f *keysFake) MarkUsed(_ context.Context, id string, at time.Time) error {
 }
 
 type membershipStub struct {
-	m     team.Membership
-	err   error
-	reads int
+	membership team.Membership
+	err        error
+	reads      int
 }
 
 func (s *membershipStub) Membership(_ context.Context, _ string, _ string) (team.Membership, error) {
 	s.reads++
-	return s.m, s.err
+	return s.membership, s.err
 }
 
 type tokenSequence struct {
-	n byte
+	counter byte
 }
 
-func (s *tokenSequence) New() token.Token {
-	s.n++
-	return token.New([token.Size]byte{s.n})
+func (s *tokenSequence) NewToken() token.Token {
+	s.counter++
+	return token.NewToken([token.Size]byte{s.counter})
 }
 
 type clockStub struct {

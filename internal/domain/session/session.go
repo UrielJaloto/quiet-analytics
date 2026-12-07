@@ -13,8 +13,8 @@ type Session struct {
 	ID        string
 	StartedAt time.Time
 	LastSeen  time.Time
-	EntryPage traffic.Pathname
-	Source    traffic.Source
+	EntryPage string
+	Source    string
 	Medium    string
 	Campaign  string
 }

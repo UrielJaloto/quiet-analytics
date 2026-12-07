@@ -9,13 +9,13 @@ import (
 func TestParseMetrics_Cases(t *testing.T) {
 	cases := []struct {
 		input   string
-		want    []Metric
+		want    []string
 		wantErr error
 	}{
-		{input: "", want: []Metric{Visitors, Pageviews, Visits, BounceRate, VisitDuration}},
-		{input: "visitors", want: []Metric{Visitors}},
-		{input: "pageviews, visitors ,pageviews", want: []Metric{Pageviews, Visitors}},
-		{input: "events", want: []Metric{Events}},
+		{input: "", want: []string{Visitors, Pageviews, Visits, BounceRate, VisitDuration}},
+		{input: "visitors", want: []string{Visitors}},
+		{input: "pageviews, visitors ,pageviews", want: []string{Pageviews, Visitors}},
+		{input: "events", want: []string{Events}},
 		{input: "visitors,,pageviews", wantErr: ErrInvalidMetric},
 		{input: "visitors,cost", wantErr: ErrInvalidMetric},
 	}
@@ -54,10 +54,10 @@ func TestTotals_BounceRate(t *testing.T) {
 
 func TestTotals_VisitDuration(t *testing.T) {
 	cases := []struct {
-		name   string
+		name         string
 		milliseconds int64
-		visits int64
-		want   int64
+		visits       int64
+		want         int64
 	}{
 		{name: "no visits", milliseconds: 0, visits: 0, want: 0},
 		{name: "1.5 s rounds up", milliseconds: 3000, visits: 2, want: 2},
@@ -75,7 +75,7 @@ func TestTotals_VisitDuration(t *testing.T) {
 
 func TestTotals_Value_EveryMetric(t *testing.T) {
 	totals := Totals{Visitors: 3, Pageviews: 7, Visits: 4, Events: 2, Bounces: 2, DurationMilliseconds: 10000}
-	want := map[Metric]int64{Visitors: 3, Pageviews: 7, Visits: 4, Events: 2, BounceRate: 50, VisitDuration: 3}
+	want := map[string]int64{Visitors: 3, Pageviews: 7, Visits: 4, Events: 2, BounceRate: 50, VisitDuration: 3}
 	for metric, value := range want {
 		if got := totals.Value(metric); got != value {
 			t.Errorf("Value(%s) = %d, want %d", metric, got, value)

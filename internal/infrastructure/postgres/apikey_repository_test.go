@@ -19,7 +19,7 @@ var _ apikeyservice.APIKeyRepository = (*APIKeyRepository)(nil)
 
 func createKey(t *testing.T, pool *pgxpool.Pool, teamID string, seed byte) apikey.APIKey {
 	t.Helper()
-	secret := apikey.NewSecret(token.New([token.Size]byte{seed, 3}))
+	secret := apikey.NewSecret(token.NewToken([token.Size]byte{seed, 3}))
 	created, err := NewAPIKeyRepository(pool).Create(context.Background(), secret.Issue(teamID, "deploy"))
 	if err != nil || created.ID == "" || created.CreatedAt.Location() != time.UTC {
 		t.Fatalf("Create = %+v, %v; want an ID and a UTC time", created, err)

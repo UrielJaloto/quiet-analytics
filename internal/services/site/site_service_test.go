@@ -312,7 +312,7 @@ func TestAuthorize_UnknownDomain_ReturnsSiteNotFound(t *testing.T) {
 func TestSiteService_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		call        func(s *SiteService) error
 		wantMessage string
 	}{
@@ -329,11 +329,11 @@ func TestSiteService_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := testCase.call(setup.service)
+			err := testCase.call(fixture.service)
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("error = %v, want %q", err, testCase.wantMessage)

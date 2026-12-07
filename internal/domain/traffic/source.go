@@ -2,16 +2,14 @@ package traffic
 
 import "strings"
 
-const Direct Source = "Direct"
+const Direct = "Direct"
 
-type Source string
-
-var sourcesByFirstLabel = map[string]Source{
+var sourcesByFirstLabel = map[string]string{
 	"google": "Google",
 	"yandex": "Yandex",
 }
 
-var sourcesByHost = map[string]Source{
+var sourcesByHost = map[string]string{
 	"bing.com":             "Bing",
 	"duckduckgo.com":       "DuckDuckGo",
 	"search.yahoo.com":     "Yahoo",
@@ -37,17 +35,17 @@ var sourcesByHost = map[string]Source{
 	"chatgpt.com":          "ChatGPT",
 }
 
-func ClassifySource(reference Referrer, utm UTM) Source {
+func ClassifySource(reference string, utm UTM) string {
 	if utm.Source != "" {
-		return Source(utm.Source)
+		return utm.Source
 	}
-	if reference.Empty() {
+	if reference == "" {
 		return Direct
 	}
 	return classifyHost(string(reference))
 }
 
-func classifyHost(host string) Source {
+func classifyHost(host string) string {
 	firstLabel, _, hasDot := strings.Cut(host, ".")
 	if source, isKnown := sourcesByFirstLabel[firstLabel]; isKnown && hasDot {
 		return source
@@ -55,5 +53,5 @@ func classifyHost(host string) Source {
 	if source, isKnown := sourcesByHost[host]; isKnown {
 		return source
 	}
-	return Source(host)
+	return host
 }

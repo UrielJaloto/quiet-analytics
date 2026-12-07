@@ -22,8 +22,8 @@ type Day struct {
 	date time.Time
 }
 
-func NewDay(t time.Time) Day {
-	year, month, day := t.UTC().Date()
+func NewDay(moment time.Time) Day {
+	year, month, day := moment.UTC().Date()
 	return Day{date: time.Date(year, month, day, 0, 0, 0, 0, time.UTC)}
 }
 

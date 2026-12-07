@@ -31,9 +31,9 @@ type InvitationPageController struct {
 
 func (c *InvitationPageController) Show(writer http.ResponseWriter, request *http.Request) {
 	token := request.PathValue("token")
-	found, err := c.dependencies.Invitations.Find(request.Context(), token)
+	found, err := c.dependencies.Accounts.Invitations.Find(request.Context(), token)
 	if errors.Is(err, team.ErrInvitationNotFound) {
-		c.render(writer, request, http.StatusNotFound, errorPage, messageInvitationAbsent)
+		c.render(writer, request, page{name: errorPage, status: http.StatusNotFound, data: messageInvitationAbsent})
 		return
 	}
 	if err != nil {
@@ -41,15 +41,15 @@ func (c *InvitationPageController) Show(writer http.ResponseWriter, request *htt
 		return
 	}
 	_, signedIn := viewerFrom(request.Context())
-	c.render(writer, request, http.StatusOK, invitePage, inviteView{Invitation: found, Token: token, SignedIn: signedIn})
+	c.render(writer, request, page{name: invitePage, status: http.StatusOK, data: inviteView{Invitation: found, Token: token, SignedIn: signedIn}})
 }
 
 func (c *InvitationPageController) Accept(writer http.ResponseWriter, request *http.Request) {
 	viewer, _ := viewerFrom(request.Context())
 	acceptance := invitation.Acceptance{UserID: viewer.UserID, Email: viewer.Email, Token: request.PathValue("token")}
-	err := c.dependencies.Invitations.Accept(request.Context(), acceptance)
+	err := c.dependencies.Accounts.Invitations.Accept(request.Context(), acceptance)
 	if errors.Is(err, team.ErrInvitationNotFound) {
-		c.render(writer, request, http.StatusNotFound, errorPage, messageInvitationAbsent)
+		c.render(writer, request, page{name: errorPage, status: http.StatusNotFound, data: messageInvitationAbsent})
 		return
 	}
 	if err != nil {

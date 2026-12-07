@@ -137,10 +137,10 @@ func TestTeam_MembersOrderedByEmail_UpdateAndRemove(t *testing.T) {
 	if membership, _ := teams.Membership(ctx, teamID, viewerID); membership.Role != team.Admin {
 		t.Errorf("role after UpdateRole = %s, want admin", membership.Role)
 	}
-	if err := teams.Remove(ctx, teamID, viewerID); err != nil {
+	if err := teams.DeleteMember(ctx, teamID, viewerID); err != nil {
 		t.Fatalf("Remove = %v", err)
 	}
-	if err := teams.Remove(ctx, teamID, viewerID); !errors.Is(err, team.ErrMemberNotFound) {
+	if err := teams.DeleteMember(ctx, teamID, viewerID); !errors.Is(err, team.ErrMemberNotFound) {
 		t.Errorf("second Remove = %v, want ErrMemberNotFound", err)
 	}
 	if err := teams.UpdateRole(ctx, teamID, viewerID, team.Viewer); !errors.Is(err, team.ErrMemberNotFound) {
@@ -149,7 +149,7 @@ func TestTeam_MembersOrderedByEmail_UpdateAndRemove(t *testing.T) {
 }
 
 func newInvitation(teamID, email string, role team.Role, seed byte) team.Invitation {
-	secret := token.New([token.Size]byte{seed, 7})
+	secret := token.NewToken([token.Size]byte{seed, 7})
 	return team.Invitation{TeamID: teamID, Email: account.Email(email), Role: role, TokenHash: secret.Hash(), ExpiresAt: time.Now().Add(time.Hour).Truncate(time.Microsecond).UTC()}
 }
 
@@ -253,7 +253,7 @@ func TestTeamAndInvitation_ClosedPool_WrapErrors(t *testing.T) {
 		"find membership: ":          func() error { _, err := teams.Membership(ctx, unknownUUID, unknownUUID); return err },
 		"list memberships: ":         func() error { _, err := teams.Members(ctx, unknownUUID); return err },
 		"update role: ":              func() error { return teams.UpdateRole(ctx, unknownUUID, unknownUUID, team.Admin) },
-		"remove member: ":            func() error { return teams.Remove(ctx, unknownUUID, unknownUUID) },
+		"remove member: ":            func() error { return teams.DeleteMember(ctx, unknownUUID, unknownUUID) },
 		"replace invitation: ":       func() error { _, err := invitations.Replace(ctx, team.Invitation{}); return err },
 		"list invitations: ":         func() error { _, err := invitations.Pending(ctx, unknownUUID); return err },
 		"revoke invitation: ":        func() error { return invitations.Revoke(ctx, unknownUUID, unknownUUID) },

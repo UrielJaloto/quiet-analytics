@@ -18,7 +18,7 @@ type formMessages []struct {
 	message string
 }
 
-func (m formMessages) find(err error) (string, bool) {
+func (m formMessages) findMessage(err error) (string, bool) {
 	for _, known := range m {
 		if errors.Is(err, known.err) {
 			return known.message, true
@@ -27,22 +27,29 @@ func (m formMessages) find(err error) (string, bool) {
 	return "", false
 }
 
-func (d *Dashboard) presentFormError(writer http.ResponseWriter, request *http.Request, page string, data any, messages formMessages, err error) {
-	message, known := messages.find(err)
+type formFailure struct {
+	page     string
+	data     any
+	messages formMessages
+	err      error
+}
+
+func (d *Dashboard) presentFormError(writer http.ResponseWriter, request *http.Request, failure formFailure) {
+	message, known := failure.messages.findMessage(failure.err)
 	if !known {
-		d.presentError(writer, request, err)
+		d.presentError(writer, request, failure.err)
 		return
 	}
-	d.renderMessage(writer, request, http.StatusUnprocessableEntity, page, data, message)
+	d.render(writer, request, page{name: failure.page, status: http.StatusUnprocessableEntity, data: failure.data, message: message})
 }
 
 func (d *Dashboard) presentError(writer http.ResponseWriter, request *http.Request, err error) {
 	for _, hidden := range hiddenResources {
 		if errors.Is(err, hidden) {
-			d.render(writer, request, http.StatusNotFound, errorPage, messageNotFound)
+			d.render(writer, request, page{name: errorPage, status: http.StatusNotFound, data: messageNotFound})
 			return
 		}
 	}
 	d.log.Error("dashboard request", slog.String("error", err.Error()))
-	d.render(writer, request, http.StatusInternalServerError, errorPage, internalError)
+	d.render(writer, request, page{name: errorPage, status: http.StatusInternalServerError, data: internalError})
 }

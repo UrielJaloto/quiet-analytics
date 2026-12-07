@@ -44,7 +44,7 @@ func drain(t *testing.T, limiter *Limiter, key string, calls int) (int, time.Dur
 }
 
 func TestAllow_BurstThenReject(t *testing.T) {
-	limiter := New(Collector, newFakeClock().Now)
+	limiter := NewLimiter(CollectorRule(), newFakeClock().Now)
 
 	allowed, wait := drain(t, limiter, "a", 41)
 
@@ -55,7 +55,7 @@ func TestAllow_BurstThenReject(t *testing.T) {
 
 func TestAllow_RefillsAtRate(t *testing.T) {
 	clock := newFakeClock()
-	limiter := New(Collector, clock.Now)
+	limiter := NewLimiter(CollectorRule(), clock.Now)
 	drain(t, limiter, "a", 40)
 	clock.advance(50 * time.Millisecond)
 
@@ -68,7 +68,7 @@ func TestAllow_RefillsAtRate(t *testing.T) {
 }
 
 func TestAllow_KeysAreIndependent(t *testing.T) {
-	limiter := New(Collector, newFakeClock().Now)
+	limiter := NewLimiter(CollectorRule(), newFakeClock().Now)
 	drain(t, limiter, "a", 41)
 
 	if allowed, _ := limiter.Allow("b"); !allowed {
@@ -77,7 +77,7 @@ func TestAllow_KeysAreIndependent(t *testing.T) {
 }
 
 func TestAllow_LoginEmail_FivePerMinute(t *testing.T) {
-	limiter := New(LoginEmail, newFakeClock().Now)
+	limiter := NewLimiter(LoginEmailRule(), newFakeClock().Now)
 
 	allowed, wait := drain(t, limiter, "ana@example.com", 6)
 
@@ -87,7 +87,7 @@ func TestAllow_LoginEmail_FivePerMinute(t *testing.T) {
 }
 
 func TestAllow_LoginIP_TwentyPerMinute(t *testing.T) {
-	limiter := New(LoginIP, newFakeClock().Now)
+	limiter := NewLimiter(LoginIPRule(), newFakeClock().Now)
 
 	allowed, wait := drain(t, limiter, "203.0.113.7", 21)
 
@@ -97,7 +97,7 @@ func TestAllow_LoginIP_TwentyPerMinute(t *testing.T) {
 }
 
 func TestAllow_StatsKey_Wait(t *testing.T) {
-	limiter := New(StatsKey, newFakeClock().Now)
+	limiter := NewLimiter(StatsKeyRule(), newFakeClock().Now)
 
 	allowed, wait := drain(t, limiter, "k1", 601)
 
@@ -108,7 +108,7 @@ func TestAllow_StatsKey_Wait(t *testing.T) {
 
 func TestAllow_PartialRefill_WaitsForTheRest(t *testing.T) {
 	clock := newFakeClock()
-	limiter := New(LoginEmail, clock.Now)
+	limiter := NewLimiter(LoginEmailRule(), clock.Now)
 	drain(t, limiter, "a", 5)
 	clock.advance(5 * time.Second)
 
@@ -121,7 +121,7 @@ func TestAllow_PartialRefill_WaitsForTheRest(t *testing.T) {
 
 func TestAllow_IdleBucketsEvicted(t *testing.T) {
 	clock := newFakeClock()
-	limiter := New(Collector, clock.Now)
+	limiter := NewLimiter(CollectorRule(), clock.Now)
 	limiter.Allow("a")
 	clock.advance(11 * time.Minute)
 
@@ -134,7 +134,7 @@ func TestAllow_IdleBucketsEvicted(t *testing.T) {
 
 func TestAllow_ActiveBucketKept(t *testing.T) {
 	clock := newFakeClock()
-	limiter := New(Collector, clock.Now)
+	limiter := NewLimiter(CollectorRule(), clock.Now)
 	limiter.Allow("a")
 	clock.advance(9 * time.Minute)
 
@@ -147,7 +147,7 @@ func TestAllow_ActiveBucketKept(t *testing.T) {
 
 func TestAllow_SweepWaitsOneMinute(t *testing.T) {
 	clock := newFakeClock()
-	limiter := New(Rule{Rate: 1, Burst: 1, IdleTimeout: time.Second}, clock.Now)
+	limiter := NewLimiter(Rule{Rate: 1, Burst: 1, IdleTimeout: time.Second}, clock.Now)
 	limiter.Allow("a")
 	clock.advance(30 * time.Second)
 
@@ -159,7 +159,7 @@ func TestAllow_SweepWaitsOneMinute(t *testing.T) {
 }
 
 func TestAllow_Concurrent(t *testing.T) {
-	limiter := New(Collector, newFakeClock().Now)
+	limiter := NewLimiter(CollectorRule(), newFakeClock().Now)
 	var allowed atomic.Int64
 	var group sync.WaitGroup
 

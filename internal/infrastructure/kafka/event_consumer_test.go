@@ -15,6 +15,12 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/domain/event"
 )
 
+type wallClock struct{}
+
+func (wallClock) Now() time.Time {
+	return time.Now()
+}
+
 type batchSpy struct {
 	mutex   sync.Mutex
 	batches [][]event.Event
@@ -82,18 +88,27 @@ func (r runningConsumer) stop(t *testing.T) error {
 func consumerConfig(topic, group string, size int, interval time.Duration) ConsumerConfig {
 	return ConsumerConfig{
 		Brokers: testBrokers(), Topic: topic, Group: group, BatchSize: size, FlushInterval: interval,
-		BatchTimeout: 10 * time.Second,
-		OnRevoked:    func() {}, OnInvalid: func(error) {},
+		BatchTimeout: 10 * time.Second, Clock: wallClock{},
+		OnRevoked: func() {}, OnInvalid: func(error) {},
 	}
 }
 
-func startConsumer(t *testing.T, settings ConsumerConfig, handler BatchHandler) runningConsumer {
+func openConsumer(t *testing.T, settings ConsumerConfig) *EventConsumer {
 	t.Helper()
 	consumer, err := NewEventConsumer(settings, testTracer)
 	if err != nil {
 		t.Fatalf("NewEventConsumer = %v", err)
 	}
-	t.Cleanup(consumer.Close)
+	t.Cleanup(func() { consumer.Close() })
+	if err := consumer.Open(context.Background()); err != nil {
+		t.Fatalf("Open = %v", err)
+	}
+	return consumer
+}
+
+func startConsumer(t *testing.T, settings ConsumerConfig, handler BatchHandler) runningConsumer {
+	t.Helper()
+	consumer := openConsumer(t, settings)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
@@ -245,11 +260,7 @@ func TestRun_CancelDuringBatch_CommitsIt(t *testing.T) {
 	group := uniqueName(t)
 	produceEvents(t, topic, 1)
 	spy := newBatchSpy()
-	consumer, err := NewEventConsumer(consumerConfig(topic, group, 1, time.Second), testTracer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(consumer.Close)
+	consumer := openConsumer(t, consumerConfig(topic, group, 1, time.Second))
 	ctx, cancel := context.WithCancel(context.Background())
 	spy.onCall = cancel
 
@@ -266,14 +277,10 @@ func TestRun_CommitFails_ReturnsErr(t *testing.T) {
 	spy := newBatchSpy()
 	settings := consumerConfig(topic, uniqueName(t), 1, time.Second)
 	settings.BatchTimeout = 50 * time.Millisecond
-	consumer, err := NewEventConsumer(settings, testTracer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(consumer.Close)
+	consumer := openConsumer(t, settings)
 	spy.onCall = func() { time.Sleep(4 * settings.BatchTimeout) }
 
-	err = consumer.Run(context.Background(), spy)
+	err := consumer.Run(context.Background(), spy)
 
 	if err == nil || !strings.HasPrefix(err.Error(), "commit offsets: ") {
 		t.Errorf("Run = %v, want a commit offsets error", err)
@@ -300,15 +307,25 @@ func TestRun_RevokeCallsOnRevoked(t *testing.T) {
 	running.stop(t)
 }
 
-func TestNewEventConsumer_BadConfig(t *testing.T) {
-	cases := map[string][]string{"no brokers": nil, "bad address": {"localhost:notaport"}}
-	for name, brokers := range cases {
-		settings := consumerConfig("events", "quiet", 1, time.Second)
-		settings.Brokers = brokers
+func TestNewEventConsumer_NoBrokers(t *testing.T) {
+	settings := consumerConfig("events", "quiet", 1, time.Second)
+	settings.Brokers = nil
 
-		if _, err := NewEventConsumer(settings, testTracer); err == nil || !strings.HasPrefix(err.Error(), "create consumer: ") {
-			t.Errorf("%s: NewEventConsumer = %v, want a create consumer error", name, err)
-		}
+	if _, err := NewEventConsumer(settings, testTracer); !errors.Is(err, ErrNoBrokers) {
+		t.Errorf("NewEventConsumer = %v, want ErrNoBrokers", err)
+	}
+}
+
+func TestEventConsumer_Open_BadAddress(t *testing.T) {
+	settings := consumerConfig("events", "quiet", 1, time.Second)
+	settings.Brokers = []string{"localhost:notaport"}
+	consumer, err := NewEventConsumer(settings, testTracer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := consumer.Open(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "create consumer: ") || consumer.Close() != nil {
+		t.Errorf("Open = %v, want a create consumer error", err)
 	}
 }
 
@@ -324,4 +341,34 @@ func waitCommitted(t *testing.T, topic, group string, offset int64) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatalf("group %s did not commit offset %d", group, offset)
+}
+
+func TestEventConsumer_OpenAndClose(t *testing.T) {
+	consumer, err := NewEventConsumer(consumerConfig(newTestTopic(t, 1), uniqueName(t), 1, time.Second), testTracer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := consumer.Open(context.Background()); err != nil {
+		t.Errorf("Open = %v, want nil", err)
+	}
+	if err := consumer.Close(); err != nil {
+		t.Errorf("Close = %v, want nil", err)
+	}
+}
+
+func TestEventConsumer_Open_Unreachable_ReturnsErr(t *testing.T) {
+	config := consumerConfig("events", uniqueName(t), 1, time.Second)
+	config.Brokers = []string{"127.0.0.1:1"}
+	consumer, err := NewEventConsumer(config, testTracer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { consumer.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	if err := consumer.Open(ctx); err == nil || !strings.HasPrefix(err.Error(), "reach kafka: ") {
+		t.Errorf("Open = %v, want a reach kafka error", err)
+	}
 }

@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	DefaultLimit  = 10
+	DefaultLimit      = 10
 	MaximumLimit      = 100
-	defaultNumber = 1
+	defaultNumber     = 1
 	maximumPageNumber = 100000
 )
 

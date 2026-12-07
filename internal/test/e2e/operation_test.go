@@ -59,7 +59,7 @@ func TestE2E_GracefulShutdown(t *testing.T) {
 	if code := stack.stop(t); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
-	restarted := startProcess(t, stack.env)
+	restarted := startProcess(t, stack.environment)
 
 	waitForPageviews(t, restarted, owner.key, owner.domain, 3)
 }

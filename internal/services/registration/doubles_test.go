@@ -34,13 +34,13 @@ func (r *registryStub) CountUsers(context.Context) (int64, error) {
 	return r.count, r.countErr
 }
 
-func (r *registryStub) CreateOwner(_ context.Context, u NewUser, name team.TeamName) (string, error) {
-	r.withTeam = append(r.withTeam, createdWithTeam{user: u, name: name})
+func (r *registryStub) CreateOwner(_ context.Context, candidate NewUser, name team.TeamName) (string, error) {
+	r.withTeam = append(r.withTeam, createdWithTeam{user: candidate, name: name})
 	return r.id, r.createErr
 }
 
-func (r *registryStub) CreateInvited(_ context.Context, user NewUser, inv team.Invitation) (string, error) {
-	r.invited = append(r.invited, createdInvited{user: user, invitation: inv})
+func (r *registryStub) CreateInvited(_ context.Context, candidate NewUser, inv team.Invitation) (string, error) {
+	r.invited = append(r.invited, createdInvited{user: candidate, invitation: inv})
 	return r.id, r.createErr
 }
 

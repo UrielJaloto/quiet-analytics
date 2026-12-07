@@ -26,13 +26,13 @@ func (f *sitesFake) CountTeamSites(_ context.Context, _ string) (int64, error) {
 	return f.count, f.countErr
 }
 
-func (f *sitesFake) Create(_ context.Context, s site.Site) (site.Site, error) {
-	f.created = append(f.created, s)
+func (f *sitesFake) Create(_ context.Context, saved site.Site) (site.Site, error) {
+	f.created = append(f.created, saved)
 	if f.createErr != nil {
 		return site.Site{}, f.createErr
 	}
-	s.ID = "s1"
-	return s, nil
+	saved.ID = "s1"
+	return saved, nil
 }
 
 func (f *sitesFake) ListTeamSites(_ context.Context, teamIDs []string) ([]site.Site, error) {

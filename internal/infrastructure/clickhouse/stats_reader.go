@@ -88,7 +88,7 @@ const (
 	customEventsClause = " AND name != 'pageview'"
 )
 
-var bucketExpressions = map[report.Interval]string{
+var bucketExpressions = map[string]string{
 	report.Hour:        "toStartOfHour(timestamp, ?)",
 	report.IntervalDay: "toStartOfDay(timestamp, ?)",
 }
@@ -109,26 +109,26 @@ type breakdownRow struct {
 	Duration  int64  `ch:"duration"`
 }
 
-func (r *StatsReader) Timeseries(ctx context.Context, q report.Query) ([]report.Bucket, error) {
+func (r *StatsReader) Timeseries(ctx context.Context, prepared report.Query) ([]report.Bucket, error) {
 	ctx, span := r.tracer.Start(ctx, "clickhouse.stats.timeseries")
 	defer span.End()
-	clause, arguments := where(q)
-	query := fmt.Sprintf(timeseriesSQL, bucketExpressions[q.Period.Interval()], clause)
+	clause, arguments := where(prepared)
+	query := fmt.Sprintf(timeseriesSQL, bucketExpressions[prepared.Period.Interval()], clause)
 	var rows []bucketRow
-	if err := r.connection.Select(ctx, &rows, query, append([]any{q.Timezone.Name()}, arguments...)...); err != nil {
+	if err := r.connection.Select(ctx, &rows, query, append([]any{prepared.Timezone.Name()}, arguments...)...); err != nil {
 		return nil, fmt.Errorf("read timeseries: %w", err)
 	}
 	buckets := make([]report.Bucket, 0, len(rows))
 	for _, row := range rows {
-		buckets = append(buckets, report.Bucket{Start: row.Start.In(q.Timezone.Location()), Visitors: int64(row.Visitors), Pageviews: int64(row.Pageviews)})
+		buckets = append(buckets, report.Bucket{Start: row.Start.In(prepared.Timezone.Location()), Visitors: int64(row.Visitors), Pageviews: int64(row.Pageviews)})
 	}
 	return buckets, nil
 }
 
-func (r *StatsReader) Breakdown(ctx context.Context, q report.Query, dimension report.Dimension, pagination report.Pagination) ([]report.Row, error) {
+func (r *StatsReader) Breakdown(ctx context.Context, prepared report.Query, dimension report.Dimension, pagination report.Pagination) ([]report.Row, error) {
 	ctx, span := r.tracer.Start(ctx, "clickhouse.stats.breakdown")
 	defer span.End()
-	clause, arguments := where(q)
+	clause, arguments := where(prepared)
 	if dimension == report.EventDimension {
 		clause += customEventsClause
 	}

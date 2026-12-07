@@ -16,7 +16,7 @@ var _ ingest.EventPublisher = (*EventPublisher)(nil)
 
 type fixedID string
 
-func (id fixedID) New() string {
+func (id fixedID) NewID() string {
 	return string(id)
 }
 
@@ -26,7 +26,7 @@ func newTestPublisher(t *testing.T, brokers []string, topic string) *EventPublis
 	if err != nil {
 		t.Fatalf("NewEventPublisher = %v", err)
 	}
-	t.Cleanup(publisher.Close)
+	t.Cleanup(func() { publisher.Close() })
 	return publisher
 }
 
@@ -86,5 +86,29 @@ func TestNewEventPublisher_BadBroker_ReturnsErr(t *testing.T) {
 
 	if err == nil || !strings.HasPrefix(err.Error(), "create producer: ") {
 		t.Errorf("NewEventPublisher = %v, want a create producer error", err)
+	}
+}
+
+func TestEventPublisher_OpenAndClose(t *testing.T) {
+	publisher, err := NewEventPublisher(testBrokers(), newTestTopic(t, 1), fixedID("id"), testTracer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := publisher.Open(context.Background()); err != nil {
+		t.Errorf("Open = %v, want nil", err)
+	}
+	if err := publisher.Close(); err != nil {
+		t.Errorf("Close = %v, want nil", err)
+	}
+}
+
+func TestEventPublisher_Open_Unreachable_ReturnsErr(t *testing.T) {
+	publisher := newTestPublisher(t, []string{"127.0.0.1:1"}, "events")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	if err := publisher.Open(ctx); err == nil || !strings.HasPrefix(err.Error(), "reach kafka: ") {
+		t.Errorf("Open = %v, want a reach kafka error", err)
 	}
 }

@@ -54,8 +54,8 @@ func (t teamsStub) List(context.Context, string) ([]teamservice.TeamView, error)
 func siteFixture() (*sitesStub, *Dependencies) {
 	sites := &sitesStub{found: siteservice.SiteView{Domain: "example.com", TeamName: "Acme", Timezone: "UTC", Role: "admin", CanManage: true}}
 	dependencies := newAccountFixture().dependencies
-	dependencies.Sites = sites
-	dependencies.Teams = teamsStub{views: []teamservice.TeamView{{ID: "t1", Name: "Acme", Role: "admin"}, {ID: "t2", Name: "Guest", Role: "viewer"}}}
+	dependencies.Workspace.Sites = sites
+	dependencies.Workspace.Teams = teamsStub{views: []teamservice.TeamView{{ID: "t1", Name: "Acme", Role: "admin"}, {ID: "t2", Name: "Guest", Role: "viewer"}}}
 	return sites, &dependencies
 }
 
@@ -177,12 +177,14 @@ func TestSitePages_UnexpectedError_500(t *testing.T) {
 		method  string
 		path    string
 	}{
-		"list":  {func(stub *sitesStub, _ *Dependencies) { stub.listErr = errUnexpected }, "GET", "/sites"},
-		"teams": {func(_ *sitesStub, dependencies *Dependencies) { dependencies.Teams = teamsStub{listErr: errUnexpected} }, "GET", "/sites/new"},
-		"add":   {func(stub *sitesStub, _ *Dependencies) { stub.addErr = errUnexpected }, "POST", "/sites/new"},
+		"list": {func(stub *sitesStub, _ *Dependencies) { stub.listErr = errUnexpected }, "GET", "/sites"},
+		"teams": {func(_ *sitesStub, dependencies *Dependencies) {
+			dependencies.Workspace.Teams = teamsStub{listErr: errUnexpected}
+		}, "GET", "/sites/new"},
+		"add": {func(stub *sitesStub, _ *Dependencies) { stub.addErr = errUnexpected }, "POST", "/sites/new"},
 		"add, teams": {func(stub *sitesStub, dependencies *Dependencies) {
 			stub.addErr = site.ErrInvalidDomain
-			dependencies.Teams = teamsStub{listErr: errUnexpected}
+			dependencies.Workspace.Teams = teamsStub{listErr: errUnexpected}
 		}, "POST", "/sites/new"},
 		"settings":    {func(stub *sitesStub, _ *Dependencies) { stub.findErr = errUnexpected }, "GET", "/example.com/settings"},
 		"delete site": {func(stub *sitesStub, _ *Dependencies) { stub.deleteErr = errUnexpected }, "POST", "/example.com/delete"},

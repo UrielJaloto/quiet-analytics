@@ -13,7 +13,7 @@ func TestOpen_RealFile_KnownValues(t *testing.T) {
 	if path == "" {
 		t.Fatal("QUIET_TEST_GEOIP_PATH is empty: download the DB-IP country lite file and point the variable to it")
 	}
-	database, err := Open(path)
+	database, err := loadDatabase(path)
 	if err != nil {
 		t.Fatalf("Open = %v", err)
 	}

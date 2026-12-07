@@ -24,7 +24,7 @@ func adminClickHouseURL() string {
 
 func adminExec(t *testing.T, query string) {
 	t.Helper()
-	connection, err := Open(context.Background(), adminClickHouseURL())
+	connection, err := openTestConn(adminClickHouseURL())
 	if err != nil {
 		t.Fatalf("connect to %s: %v", adminClickHouseURL(), err)
 	}
@@ -53,9 +53,9 @@ func newTestDatabase(t *testing.T) string {
 
 func connectTest(t *testing.T, dsn string) driver.Conn {
 	t.Helper()
-	connection, err := Open(context.Background(), dsn)
+	connection, err := openTestConn(dsn)
 	if err != nil {
-		t.Fatalf("Open = %v", err)
+		t.Fatalf("open = %v", err)
 	}
 	t.Cleanup(func() { connection.Close() })
 	return connection
@@ -64,7 +64,7 @@ func connectTest(t *testing.T, dsn string) driver.Conn {
 func newTestConn(t *testing.T) driver.Conn {
 	t.Helper()
 	connection := connectTest(t, newTestDatabase(t))
-	if _, err := Migrate(context.Background(), connection); err != nil {
+	if _, err := NewMigrator(connection).Migrate(context.Background()); err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
 	return connection
@@ -75,4 +75,12 @@ func closedConn(t *testing.T) driver.Conn {
 	connection := newTestConn(t)
 	connection.Close()
 	return connection
+}
+
+func openTestConn(dsn string) (Conn, error) {
+	connection, err := NewConn(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return connection, NewConnection(connection).Open(context.Background())
 }

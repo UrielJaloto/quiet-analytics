@@ -51,8 +51,8 @@ func newTestTopic(t *testing.T, partitions int32) string {
 	topic := uniqueName(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := EnsureTopic(ctx, testBrokers(), topic, partitions); err != nil {
-		t.Fatalf("EnsureTopic = %v", err)
+	if _, err := NewTopicCreator(testBrokers(), topic, partitions).CreateTopic(ctx); err != nil {
+		t.Fatalf("CreateTopic = %v", err)
 	}
 	admin := adminClient(t)
 	t.Cleanup(func() { admin.DeleteTopics(context.Background(), topic) })

@@ -24,7 +24,7 @@ type MembershipReader interface {
 }
 
 type TokenGenerator interface {
-	New() token.Token
+	NewToken() token.Token
 }
 
 type Clock interface {
@@ -85,7 +85,7 @@ func (s *APIKeyService) Create(ctx context.Context, in NewKey) (CreatedKey, erro
 	if len(active) >= apikey.MaximumActivePerTeam {
 		return CreatedKey{}, apikey.ErrKeyLimit
 	}
-	secret := apikey.NewSecret(s.tokens.New())
+	secret := apikey.NewSecret(s.tokens.NewToken())
 	created, err := s.keys.Create(ctx, secret.Issue(in.TeamID, name))
 	if err != nil {
 		return CreatedKey{}, fmt.Errorf("create key: %w", err)

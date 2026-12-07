@@ -28,7 +28,7 @@ func TestRender_TemplateError_500(t *testing.T) {
 	}
 	response := httptest.NewRecorder()
 
-	pages.render(response, httptest.NewRequest("GET", "/", nil), http.StatusOK, "broken.html", 42)
+	pages.render(response, httptest.NewRequest("GET", "/", nil), page{name: "broken.html", status: http.StatusOK, data: 42})
 
 	if response.Code != http.StatusInternalServerError || !strings.Contains(output.String(), "render page") {
 		t.Errorf("status = %d, log %q; want 500 and the error logged", response.Code, output.String())

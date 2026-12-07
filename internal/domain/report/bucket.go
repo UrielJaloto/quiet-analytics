@@ -8,12 +8,12 @@ type Bucket struct {
 	Pageviews int64
 }
 
-func FillBuckets(period Period, got []Bucket) []Bucket {
+func (p Period) FillBuckets(got []Bucket) []Bucket {
 	byStart := make(map[int64]Bucket, len(got))
 	for _, bucket := range got {
 		byStart[bucket.Start.UnixNano()] = bucket
 	}
-	starts := period.Buckets()
+	starts := p.Buckets()
 	filled := make([]Bucket, 0, len(starts))
 	for _, start := range starts {
 		bucket := byStart[start.UnixNano()]

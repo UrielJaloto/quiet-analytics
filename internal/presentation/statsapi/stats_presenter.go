@@ -31,8 +31,8 @@ func number(count int64) []byte {
 	return []byte(strconv.FormatInt(count, 10))
 }
 
-func text(text string) []byte {
-	encoded, _ := json.Marshal(text)
+func text(value string) []byte {
+	encoded, _ := json.Marshal(value)
 	return encoded
 }
 

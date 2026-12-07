@@ -17,12 +17,12 @@ func at(hour, minute, second int) time.Time {
 }
 
 var (
-	e1 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/", Referrer: "news.ycombinator.com", Timestamp: at(10, 0, 0)}
-	e2 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/pricing", Timestamp: at(10, 10, 0)}
-	e3 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/docs", Timestamp: at(10, 40, 0)}
-	e4 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/blog", UTM: traffic.UTM{Source: "news"}, Timestamp: at(11, 10, 1)}
-	e5 = event.Event{SiteID: "S", Visitor: "v2", Name: event.Pageview, Pathname: "/", Timestamp: at(10, 5, 0)}
-	e0 = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/late", Timestamp: at(9, 59, 0)}
+	homeVisit     = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/", Referrer: "news.ycombinator.com", Timestamp: at(10, 0, 0)}
+	pricingVisit  = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/pricing", Timestamp: at(10, 10, 0)}
+	docsVisit     = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/docs", Timestamp: at(10, 40, 0)}
+	blogVisit     = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/blog", UTM: traffic.UTM{Source: "news"}, Timestamp: at(11, 10, 1)}
+	secondVisitor = event.Event{SiteID: "S", Visitor: "v2", Name: event.Pageview, Pathname: "/", Timestamp: at(10, 5, 0)}
+	lateVisit     = event.Event{SiteID: "S", Visitor: "v1", Name: event.Pageview, Pathname: "/late", Timestamp: at(9, 59, 0)}
 )
 
 type fixture struct {
@@ -59,16 +59,16 @@ func enrichOnce(t *testing.T, setup fixture, batch ...event.Event) []event.Enric
 func TestEnrich_FirstEvent_StartsSession(t *testing.T) {
 	fixture := newFixture()
 
-	got := enrichOnce(t, fixture, e1)
+	got := enrichOnce(t, fixture, homeVisit)
 
-	want := []event.EnrichedEvent{{Event: e1, SessionID: "s-1", EntryPage: "/", Source: "Hacker News"}}
+	want := []event.EnrichedEvent{{Event: homeVisit, SessionID: "s-1", EntryPage: "/", Source: "Hacker News"}}
 	if !slices.Equal(got, want) || len(fixture.writer.batches) != 1 {
 		t.Errorf("batches = %+v, want one batch %+v", fixture.writer.batches, want)
 	}
 }
 
 func TestEnrich_WithinTimeout_KeepsSession(t *testing.T) {
-	got := enrichOnce(t, newFixture(), e1, e2, e3)
+	got := enrichOnce(t, newFixture(), homeVisit, pricingVisit, docsVisit)
 
 	if ids := sessionIDs(got); !slices.Equal(ids, []string{"s-1", "s-1", "s-1"}) {
 		t.Errorf("session IDs = %v", ids)
@@ -81,7 +81,7 @@ func TestEnrich_WithinTimeout_KeepsSession(t *testing.T) {
 }
 
 func TestEnrich_AfterTimeout_StartsNewSession(t *testing.T) {
-	got := enrichOnce(t, newFixture(), e1, e2, e3, e4)
+	got := enrichOnce(t, newFixture(), homeVisit, pricingVisit, docsVisit, blogVisit)
 
 	if ids := sessionIDs(got); !slices.Equal(ids, []string{"s-1", "s-1", "s-1", "s-2"}) {
 		t.Errorf("session IDs = %v", ids)
@@ -92,7 +92,7 @@ func TestEnrich_AfterTimeout_StartsNewSession(t *testing.T) {
 }
 
 func TestEnrich_TwoVisitors_SeparateSessions(t *testing.T) {
-	got := enrichOnce(t, newFixture(), e1, e5, e2)
+	got := enrichOnce(t, newFixture(), homeVisit, secondVisitor, pricingVisit)
 
 	if ids := sessionIDs(got); !slices.Equal(ids, []string{"s-1", "s-2", "s-1"}) {
 		t.Errorf("session IDs = %v", ids)
@@ -102,21 +102,21 @@ func TestEnrich_TwoVisitors_SeparateSessions(t *testing.T) {
 func TestEnrich_OutOfOrder_KeepsSessionAndLastSeen(t *testing.T) {
 	fixture := newFixture()
 
-	got := enrichOnce(t, fixture, e1, e0)
+	got := enrichOnce(t, fixture, homeVisit, lateVisit)
 
 	if ids := sessionIDs(got); !slices.Equal(ids, []string{"s-1", "s-1"}) {
 		t.Errorf("session IDs = %v", ids)
 	}
-	if lastSeen := fixture.store[e1.Key()].LastSeen; !lastSeen.Equal(at(10, 0, 0)) {
+	if lastSeen := fixture.store[homeVisit.Key()].LastSeen; !lastSeen.Equal(at(10, 0, 0)) {
 		t.Errorf("LastSeen = %s, want 10:00:00", lastSeen)
 	}
 }
 
 func TestEnrich_AcrossBatches_UsesStore(t *testing.T) {
 	fixture := newFixture()
-	enrichOnce(t, fixture, e1)
+	enrichOnce(t, fixture, homeVisit)
 
-	got := enrichOnce(t, fixture, e2)
+	got := enrichOnce(t, fixture, pricingVisit)
 
 	if len(fixture.writer.batches) != 2 || got[0].SessionID != "s-1" {
 		t.Errorf("batches %d, e2 session %q; want 2, s-1", len(fixture.writer.batches), got[0].SessionID)
@@ -138,7 +138,7 @@ func TestEnrich_WriterFails_WrapsError(t *testing.T) {
 	cause := errors.New("ch down")
 	fixture.writer.err = cause
 
-	err := fixture.service.Enrich(context.Background(), []event.Event{e1})
+	err := fixture.service.Enrich(context.Background(), []event.Event{homeVisit})
 
 	if !errors.Is(err, cause) || err.Error() != "write events: ch down" || len(fixture.writer.batches) != 1 {
 		t.Errorf("Enrich = %v after %d writes; want write events: ch down after 1", err, len(fixture.writer.batches))

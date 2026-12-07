@@ -1,4 +1,4 @@
-package lifecycle
+package runtime
 
 import (
 	"context"
@@ -6,9 +6,7 @@ import (
 	"sync"
 )
 
-type Task func(ctx context.Context) error
-
-func Run(ctx context.Context, tasks map[string]Task) error {
+func runTasks(ctx context.Context, tasks map[string]Task) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var group sync.WaitGroup

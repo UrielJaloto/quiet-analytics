@@ -9,7 +9,7 @@ func TestParseReferrer_Cases(t *testing.T) {
 	cases := []struct {
 		name  string
 		input string
-		want  Referrer
+		want  string
 	}{
 		{name: "empty", input: "", want: ""},
 		{name: "search engine", input: "https://www.Google.com/search?q=x", want: "google.com"},
@@ -26,11 +26,5 @@ func TestParseReferrer_Cases(t *testing.T) {
 				t.Errorf("ParseReferrer = %q, want %q", got, testCase.want)
 			}
 		})
-	}
-}
-
-func TestReferrer_Empty(t *testing.T) {
-	if !Referrer("").Empty() || Referrer("google.com").Empty() {
-		t.Errorf("Empty: \"\" %v, google.com %v; want true, false", Referrer("").Empty(), Referrer("google.com").Empty())
 	}
 }

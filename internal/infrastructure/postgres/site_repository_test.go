@@ -96,7 +96,7 @@ func TestSite_CountAndList(t *testing.T) {
 	}
 	empty, err := sites.ListTeamSites(ctx, []string{})
 	if empty == nil || len(empty) != 0 || err != nil {
-		t.Errorf("ListForTeams(none) = %#v, %v; want an empty non-nil slice", empty, err)
+		t.Errorf("ListTeamSites(none) = %#v, %v; want an empty non-nil slice", empty, err)
 	}
 }
 

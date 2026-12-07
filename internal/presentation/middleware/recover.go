@@ -9,7 +9,7 @@ import (
 func Recover(log *slog.Logger) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			recorder := record(writer)
+			recorder := recordResponse(writer)
 			defer func() {
 				recovered := recover()
 				if recovered == nil {

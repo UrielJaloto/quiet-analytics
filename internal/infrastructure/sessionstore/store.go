@@ -8,15 +8,15 @@ import (
 )
 
 type Store struct {
-	mutex       sync.Mutex
+	mutex    sync.Mutex
 	sessions map[string]session.Session
 }
 
-func New() *Store {
+func NewStore() *Store {
 	return &Store{sessions: make(map[string]session.Session)}
 }
 
-func (s *Store) Get(key string) (session.Session, bool) {
+func (s *Store) Find(key string) (session.Session, bool) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	found, ok := s.sessions[key]

@@ -30,8 +30,16 @@ type statement struct {
 	arguments []any
 }
 
-func Migrate(ctx context.Context, connection driver.Conn) (int, error) {
-	return migrateFrom(ctx, connection, migrationFiles)
+type Migrator struct {
+	connection driver.Conn
+}
+
+func NewMigrator(connection driver.Conn) *Migrator {
+	return &Migrator{connection: connection}
+}
+
+func (m *Migrator) Migrate(ctx context.Context) (int, error) {
+	return migrateFrom(ctx, m.connection, migrationFiles)
 }
 
 func migrateFrom(ctx context.Context, connection driver.Conn, source fs.FS) (int, error) {

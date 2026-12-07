@@ -10,7 +10,7 @@ import (
 )
 
 type SessionStore interface {
-	Get(key string) (session.Session, bool)
+	Find(key string) (session.Session, bool)
 	Put(key string, s session.Session)
 	Sweep(idleBefore time.Time) int
 	Len() int
@@ -21,7 +21,7 @@ type EventWriter interface {
 }
 
 type IDGenerator interface {
-	New() string
+	NewID() string
 }
 
 type EnrichService struct {
@@ -50,12 +50,12 @@ func (s *EnrichService) Enrich(ctx context.Context, batch []event.Event) error {
 	return nil
 }
 
-func (s *EnrichService) resolveSession(e event.Event) session.Session {
-	current, isFound := s.sessions.Get(e.Key())
-	if !isFound || current.Expired(e.Timestamp) {
-		return session.Start(s.ids.New(), e)
+func (s *EnrichService) resolveSession(incoming event.Event) session.Session {
+	current, isFound := s.sessions.Find(incoming.Key())
+	if !isFound || current.Expired(incoming.Timestamp) {
+		return session.Start(s.ids.NewID(), incoming)
 	}
-	return current.Touch(e.Timestamp)
+	return current.Touch(incoming.Timestamp)
 }
 
 func (s *EnrichService) Sweep(now time.Time) int {

@@ -4,6 +4,7 @@ package clickhouse
 
 import (
 	"context"
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,7 +18,7 @@ var eventColumns = []string{
 func TestMigrate_CreatesEvents(t *testing.T) {
 	connection := connectTest(t, newTestDatabase(t))
 
-	applied, err := Migrate(context.Background(), connection)
+	applied, err := NewMigrator(connection).Migrate(context.Background())
 
 	if applied != 1 || err != nil {
 		t.Fatalf("Migrate = %d, %v; want 1, nil", applied, err)
@@ -41,7 +42,7 @@ func TestMigrate_CreatesEvents(t *testing.T) {
 func TestMigrate_SecondRun_NoChange(t *testing.T) {
 	connection := newTestConn(t)
 
-	applied, err := Migrate(context.Background(), connection)
+	applied, err := NewMigrator(connection).Migrate(context.Background())
 
 	if applied != 0 || err != nil {
 		t.Errorf("Migrate = %d, %v; want 0, nil", applied, err)
@@ -98,7 +99,7 @@ func TestMigrate_IncompatibleHistory_ReturnsErr(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Migrate(context.Background(), connection)
+	_, err := NewMigrator(connection).Migrate(context.Background())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "read applied migrations: ") {
 		t.Errorf("Migrate = %v, want a read applied migrations error", err)
@@ -106,7 +107,7 @@ func TestMigrate_IncompatibleHistory_ReturnsErr(t *testing.T) {
 }
 
 func TestMigrate_ClosedConn_ReturnsErr(t *testing.T) {
-	_, err := Migrate(context.Background(), closedConn(t))
+	_, err := NewMigrator(closedConn(t)).Migrate(context.Background())
 
 	if err == nil || !strings.HasPrefix(err.Error(), "read applied migrations: ") {
 		t.Errorf("Migrate = %v, want a read applied migrations error", err)
@@ -121,18 +122,31 @@ func TestSplitStatements_SkipsBlanks(t *testing.T) {
 	}
 }
 
-func TestOpen_BadDSN(t *testing.T) {
-	_, err := Open(context.Background(), "clickhouse://%zz")
+func TestNewConn_BadDSN(t *testing.T) {
+	_, err := NewConn("clickhouse://%zz")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "parse clickhouse url: ") {
-		t.Errorf("Open = %v, want a parse error", err)
+		t.Errorf("NewConn = %v, want a parse error", err)
 	}
 }
 
-func TestOpen_Unreachable(t *testing.T) {
-	_, err := Open(context.Background(), "clickhouse://quiet:quiet@127.0.0.1:1/quiet?dial_timeout=1s")
+func TestCreateConn_InvalidOptions(t *testing.T) {
+	_, err := createConn(&clickhouse.Options{Cluster: clickhouse.ClusterCredentials{Secret: "secret"}})
 
-	if err == nil || !strings.HasPrefix(err.Error(), "connect clickhouse: ") {
+	if err == nil || !strings.HasPrefix(err.Error(), "create clickhouse connection: ") {
+		t.Errorf("createConn = %v, want a create error", err)
+	}
+}
+
+func TestConnection_Open_Unreachable(t *testing.T) {
+	database, err := NewConn("clickhouse://quiet:quiet@127.0.0.1:1/quiet?dial_timeout=1s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := NewConnection(database)
+	defer connection.Close()
+
+	if err := connection.Open(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "connect clickhouse: ") {
 		t.Errorf("Open = %v, want a connect error", err)
 	}
 }

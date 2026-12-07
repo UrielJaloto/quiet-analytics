@@ -17,7 +17,7 @@ var (
 	now         = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	admin       = team.Membership{TeamID: "t1", UserID: "u1", Role: team.Admin}
 	viewer      = team.Membership{TeamID: "t1", UserID: "u2", Role: team.Viewer}
-	firstSecret = apikey.NewSecret(token.New([token.Size]byte{1}))
+	firstSecret = apikey.NewSecret(token.NewToken([token.Size]byte{1}))
 )
 
 type fixture struct {
@@ -27,7 +27,7 @@ type fixture struct {
 }
 
 func newFixture() fixture {
-	setup := fixture{keys: &keysFake{}, members: &membershipStub{m: admin}}
+	setup := fixture{keys: &keysFake{}, members: &membershipStub{membership: admin}}
 	setup.service = NewAPIKeyService(setup.keys, setup.members, &tokenSequence{}, clockStub{now: now})
 	return setup
 }
@@ -76,7 +76,7 @@ func TestCreate_TwentiethActive_ReturnsLimit(t *testing.T) {
 
 func TestCreate_ByViewer_ReturnsAdminRequired(t *testing.T) {
 	fixture := newFixture()
-	fixture.members.m = viewer
+	fixture.members.membership = viewer
 
 	_, err := fixture.service.Create(context.Background(), NewKey{ActorID: "u2", TeamID: "t1", Name: "ci"})
 
@@ -138,7 +138,7 @@ func TestList_None_ReturnsEmpty(t *testing.T) {
 
 func TestList_ByViewer_ReturnsAdminRequired(t *testing.T) {
 	fixture := newFixture()
-	fixture.members.m = viewer
+	fixture.members.membership = viewer
 
 	got, err := fixture.service.List(context.Background(), "u2", "t1")
 
@@ -159,7 +159,7 @@ func TestRevoke_ByAdmin_Revokes(t *testing.T) {
 
 func TestRevoke_ByViewer_ReturnsAdminRequired(t *testing.T) {
 	fixture := newFixture()
-	fixture.members.m = viewer
+	fixture.members.membership = viewer
 
 	err := fixture.service.Revoke(context.Background(), KeyRevocation{ActorID: "u2", TeamID: "t1", KeyID: "k1"})
 
@@ -229,7 +229,7 @@ func TestAuthenticate_RevokedOrUnknown_ReturnsKeyNotFound(t *testing.T) {
 func TestAPIKeyService_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		call        func(s *APIKeyService) error
 		wantMessage string
 	}{
@@ -247,11 +247,11 @@ func TestAPIKeyService_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			err := testCase.call(setup.service)
+			err := testCase.call(fixture.service)
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("error = %v, want %q", err, testCase.wantMessage)

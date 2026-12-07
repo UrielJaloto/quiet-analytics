@@ -18,8 +18,8 @@ const (
 
 var (
 	signedInAt   = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	sessionToken = token.New([token.Size]byte{1})
-	csrfToken    = token.New([token.Size]byte{2})
+	sessionToken = token.NewToken([token.Size]byte{1})
+	csrfToken    = token.NewToken([token.Size]byte{2})
 )
 
 type fixture struct {
@@ -108,7 +108,7 @@ func TestSignIn_UnknownUser_VerifiesDummyAndReturnsInvalidCredentials(t *testing
 func TestSignIn_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 	}{
 		{name: "finder", breakStep: func(setup fixture, cause error) { setup.finder.err = cause }, wantMessage: "find user: x"},
@@ -121,11 +121,11 @@ func TestSignIn_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
+			fixture := newFixture()
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			got, err := setup.service.SignIn(context.Background(), Credentials{Email: "ana@example.com", Password: password})
+			got, err := fixture.service.SignIn(context.Background(), Credentials{Email: "ana@example.com", Password: password})
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage || got != (SignedIn{}) {
 				t.Errorf("SignIn = %+v, %v; want %q", got, err, testCase.wantMessage)
@@ -163,7 +163,7 @@ func TestAuthenticate_Expired_DeletesAndReturnsNotFound(t *testing.T) {
 }
 
 func TestAuthenticate_UnknownOrMalformed_ReturnsNotFound(t *testing.T) {
-	for _, value := range []string{token.New([token.Size]byte{42}).String(), "", "abc"} {
+	for _, value := range []string{token.NewToken([token.Size]byte{42}).String(), "", "abc"} {
 		t.Run(value, func(t *testing.T) {
 			got, err := newFixture().service.Authenticate(context.Background(), value)
 
@@ -177,7 +177,7 @@ func TestAuthenticate_UnknownOrMalformed_ReturnsNotFound(t *testing.T) {
 func TestAuthenticate_Errors_AreWrapped(t *testing.T) {
 	cases := []struct {
 		name        string
-		breakStep   func(setup fixture, cause error)
+		breakStep   func(f fixture, cause error)
 		wantMessage string
 	}{
 		{name: "find", breakStep: func(setup fixture, cause error) { setup.sessions.findErr = cause }, wantMessage: "find session: x"},
@@ -188,12 +188,12 @@ func TestAuthenticate_Errors_AreWrapped(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			setup := newFixture()
-			signedIn := setup.signIn(t)
+			fixture := newFixture()
+			signedIn := fixture.signIn(t)
 			cause := errors.New("x")
-			testCase.breakStep(setup, cause)
+			testCase.breakStep(fixture, cause)
 
-			_, err := setup.service.Authenticate(context.Background(), signedIn.Token)
+			_, err := fixture.service.Authenticate(context.Background(), signedIn.Token)
 
 			if !errors.Is(err, cause) || err.Error() != testCase.wantMessage {
 				t.Errorf("Authenticate error = %v, want %q", err, testCase.wantMessage)

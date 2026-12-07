@@ -1,7 +1,6 @@
 package passwordhash
 
 import (
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
@@ -17,6 +16,9 @@ import (
 const DummyHash = "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$v0b1Qkhr1Wg4Y7xPEkv+V2Q9KwYw1/LVwKHe2rWQSpY"
 
 const (
+	paramsField   = 3
+	saltField     = 4
+	keyField      = 5
 	saltSize      = 16
 	keySize       = 32
 	memoryKiB     = 19456
@@ -35,11 +37,7 @@ type Hasher struct {
 	random io.Reader
 }
 
-func New() *Hasher {
-	return NewWith(rand.Reader)
-}
-
-func NewWith(reader io.Reader) *Hasher {
+func NewHasher(reader io.Reader) *Hasher {
 	return &Hasher{random: reader}
 }
 
@@ -76,11 +74,11 @@ func parseStoredHash(encoded string) (storedHash, error) {
 		return storedHash{}, ErrMalformedHash
 	}
 	var stored storedHash
-	if _, err := fmt.Sscanf(parts[3], paramsFormat, &stored.memory, &stored.iterations, &stored.parallelism); err != nil || !stored.hasCost() {
+	if _, err := fmt.Sscanf(parts[paramsField], paramsFormat, &stored.memory, &stored.iterations, &stored.parallelism); err != nil || !stored.hasCost() {
 		return storedHash{}, ErrMalformedHash
 	}
-	salt, saltErr := base64.RawStdEncoding.DecodeString(parts[4])
-	key, keyErr := base64.RawStdEncoding.DecodeString(parts[5])
+	salt, saltErr := base64.RawStdEncoding.DecodeString(parts[saltField])
+	key, keyErr := base64.RawStdEncoding.DecodeString(parts[keyField])
 	if saltErr != nil || keyErr != nil || len(key) == 0 {
 		return storedHash{}, ErrMalformedHash
 	}

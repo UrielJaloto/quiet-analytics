@@ -14,7 +14,7 @@ import (
 )
 
 func probeDashboard(dependencies Dependencies) (*Dashboard, *auth.Viewer) {
-	dashboard := &Dashboard{renderer: mustParsePages(templateFiles, discardLog()), dependencies: dependencies, opts: Options{BaseURL: baseURL}, baseHost: "q.example", log: discardLog()}
+	dashboard := &Dashboard{renderer: mustParsePages(templateFiles, discardLog()), dependencies: dependencies, options: Options{BaseURL: baseURL}, baseHost: "q.example", log: discardLog()}
 	return dashboard, &auth.Viewer{}
 }
 
@@ -49,7 +49,7 @@ func TestSession_NoCookie_Anonymous(t *testing.T) {
 }
 
 func TestSession_Unknown_ClearsCookie(t *testing.T) {
-	dashboard, seen := probeDashboard(Dependencies{Auth: authenticatorStub{err: account.ErrSessionNotFound}})
+	dashboard, seen := probeDashboard(Dependencies{Accounts: Accounts{Authenticator: authenticatorStub{err: account.ErrSessionNotFound}}})
 	var signedIn bool
 
 	response := getPage(dashboard.session(capturing(seen, &signedIn)), "/", true)
@@ -61,7 +61,7 @@ func TestSession_Unknown_ClearsCookie(t *testing.T) {
 }
 
 func TestSession_AuthError_500(t *testing.T) {
-	dashboard, seen := probeDashboard(Dependencies{Auth: authenticatorStub{err: errors.New("x")}})
+	dashboard, seen := probeDashboard(Dependencies{Accounts: Accounts{Authenticator: authenticatorStub{err: errors.New("x")}}})
 	var signedIn bool
 
 	if response := getPage(dashboard.session(capturing(seen, &signedIn)), "/", true); response.Code != http.StatusInternalServerError {
@@ -92,7 +92,7 @@ func TestSetSessionCookie_Attributes(t *testing.T) {
 	for _, secure := range []bool{true, false} {
 		response := httptest.NewRecorder()
 
-		setSessionCookie(response, "tok", time.Now().Add(time.Hour), secure)
+		Options{SecureCookies: secure}.setSessionCookie(response, "tok", time.Now().Add(time.Hour))
 
 		cookie := response.Header().Get("Set-Cookie")
 		for _, attribute := range []string{"quiet_session=tok", "Path=/", "Max-Age=2592000", "HttpOnly", "SameSite=Lax"} {
@@ -152,7 +152,7 @@ func TestAnonymousPost_Origins(t *testing.T) {
 
 func TestParseHost(t *testing.T) {
 	if parseHost("https://q.example/x") != "q.example" || parseHost("://bad") != "" {
-		t.Error("hostOf should return the host, or nothing for a bad URL")
+		t.Error("parseHost should return the host, or nothing for a bad URL")
 	}
 }
 

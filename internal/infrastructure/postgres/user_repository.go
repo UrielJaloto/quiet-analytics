@@ -51,9 +51,9 @@ func (r *UserRepository) CountUsers(ctx context.Context) (int64, error) {
 	return count, nil
 }
 
-func (r *UserRepository) CreateOwner(ctx context.Context, u registration.NewUser, name team.TeamName) (string, error) {
+func (r *UserRepository) CreateOwner(ctx context.Context, user registration.NewUser, name team.TeamName) (string, error) {
 	var userID string
-	err := r.pool.QueryRow(ctx, createWithTeamSQL, string(u.Email), u.PasswordHash, string(name)).Scan(&userID)
+	err := r.pool.QueryRow(ctx, createWithTeamSQL, string(user.Email), user.PasswordHash, string(name)).Scan(&userID)
 	if isUniqueViolation(err) {
 		return "", account.ErrEmailTaken
 	}

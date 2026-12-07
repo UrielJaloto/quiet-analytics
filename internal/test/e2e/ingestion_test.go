@@ -91,11 +91,11 @@ func foreignHit() string {
 	return hitBody(domain, "https://"+domain+"/", "")
 }
 
-func burst(t *testing.T, s *stack, address, body string, count int) response {
+func burst(t *testing.T, running *stack, address, body string, count int) response {
 	t.Helper()
 	var last response
 	for index := 0; index < count; index++ {
-		last = sendHit(t, s, address, chromeDesktop, body)
+		last = sendHit(t, running, address, chromeDesktop, body)
 		if last.status == http.StatusTooManyRequests {
 			return last
 		}
@@ -107,7 +107,7 @@ func TestE2E_SourcesAndUTM(t *testing.T) {
 	t.Parallel()
 	stack, owner := startWithOwner(t)
 	home := "https://" + owner.domain + "/"
-	hits := []struct{ ip, page, referrer string }{
+	hits := []struct{ address, page, referrer string }{
 		{"203.0.113.21", home, ""},
 		{"203.0.113.22", home, "https://www.google.com/"},
 		{"203.0.113.23", home, "https://news.ycombinator.com/item?id=1"},
@@ -116,8 +116,8 @@ func TestE2E_SourcesAndUTM(t *testing.T) {
 		{"203.0.113.26", home + "?utm_source=newsletter&utm_medium=email&utm_campaign=launch", "https://www.google.com/"},
 	}
 	for _, hit := range hits {
-		if answer := sendHit(t, stack, hit.ip, chromeDesktop, hitBody(owner.domain, hit.page, hit.referrer)); answer.status != http.StatusAccepted {
-			t.Fatalf("hit from %s = %d", hit.ip, answer.status)
+		if answer := sendHit(t, stack, hit.address, chromeDesktop, hitBody(owner.domain, hit.page, hit.referrer)); answer.status != http.StatusAccepted {
+			t.Fatalf("hit from %s = %d", hit.address, answer.status)
 		}
 	}
 

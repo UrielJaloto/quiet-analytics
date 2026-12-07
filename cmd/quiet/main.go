@@ -5,12 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -24,7 +21,6 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/httpserver"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/identifier"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/kafka"
-	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/lifecycle"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/metrics"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/passwordhash"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/postgres"
@@ -36,6 +32,7 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/systemclock"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/tracing"
 	"github.com/UrielJaloto/quiet-analytics/internal/infrastructure/useragent"
+	"github.com/UrielJaloto/quiet-analytics/internal/presentation/cli"
 	"github.com/UrielJaloto/quiet-analytics/internal/presentation/collect"
 	"github.com/UrielJaloto/quiet-analytics/internal/presentation/dashboard"
 	"github.com/UrielJaloto/quiet-analytics/internal/presentation/middleware"
@@ -50,6 +47,7 @@ import (
 	"github.com/UrielJaloto/quiet-analytics/internal/services/recovery"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/registration"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/report"
+	"github.com/UrielJaloto/quiet-analytics/internal/services/runtime"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/site"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/team"
 	"github.com/UrielJaloto/quiet-analytics/internal/services/visitor"
@@ -57,9 +55,7 @@ import (
 
 const (
 	exitFailure          = 1
-	exitUsage            = 2
 	tracerName           = "quiet-analytics"
-	tracingFlushTimeout  = 5 * time.Second
 	eventBodyLimit       = 4096
 	directoryRefresh     = 30 * time.Second
 	saltForgetInterval   = time.Hour
@@ -69,300 +65,176 @@ const (
 
 var version = "dev"
 
-func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
-}
-
-func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	cfg, err := config.Load(args, getenv)
-	if errors.Is(err, config.ErrUsage) {
-		fmt.Fprintln(stderr, config.Usage)
-		return exitUsage
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "quiet: %v\n", err)
-		return exitFailure
-	}
-	if cfg.Command == config.Version {
-		fmt.Fprintln(stdout, version)
-		return 0
-	}
-	log := slog.New(slog.NewJSONHandler(stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	slog.SetDefault(log)
-	command := serve
-	if cfg.Command == config.Migrate {
-		command = migrate
-	}
-	if err := command(ctx, cfg, log); err != nil {
-		log.Error("error", slog.String("error", err.Error()))
-		return exitFailure
-	}
-	return 0
-}
-
-func migrate(ctx context.Context, cfg config.Config, log *slog.Logger) error {
-	pool, err := postgres.Connect(ctx, cfg.DatabaseURL, nil)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	applied, err := postgres.Migrate(ctx, pool)
-	if err != nil {
-		return err
-	}
-	connection, err := clickhouse.Open(ctx, cfg.ClickHouseURL)
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
-	created, err := clickhouse.Migrate(ctx, connection)
-	if err != nil {
-		return err
-	}
-	topicCreated, err := kafka.EnsureTopic(ctx, cfg.KafkaBrokers, cfg.KafkaTopic, cfg.KafkaPartitions)
-	if err != nil {
-		return err
-	}
-	log.Info("migrated", slog.Int("postgres", applied), slog.Int("clickhouse", created), slog.Bool("topic_created", topicCreated))
-	return nil
-}
-
-type process struct {
-	cfg        config.Config
-	log        *slog.Logger
-	tracer     trace.Tracer
-	provider   trace.TracerProvider
-	registry   *prometheus.Registry
-	http       *metrics.HTTPRecorder
-	clock      systemclock.Clock
-	ids        *identifier.Generator
+type stores struct {
 	pool       *pgxpool.Pool
+	postgres   *postgres.Connection
 	connection clickhouse.Conn
-	geo        *geoip.Database
-	publisher  *kafka.EventPublisher
-	consumer   *kafka.EventConsumer
-	sessions   *sessionstore.Store
-	tasks      map[string]lifecycle.Task
-	closers    []func()
+	clickhouse *clickhouse.Connection
 }
 
-func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	provider, shutdownTracing, err := tracing.NewProvider(ctx, cfg.OTLPEndpoint, cfg.TraceRatio, version)
+type components struct {
+	settings config.Config
+	log      *slog.Logger
+	clock    systemclock.Clock
+	provider trace.TracerProvider
+	registry *prometheus.Registry
+	requests *metrics.HTTPRecorder
+	stores   stores
+	ids      *identifier.Generator
+}
+
+func main() {
+	settings, err := config.Load(os.Getenv)
+	stopOnFailure(err)
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: settings.Telemetry.LogLevel}))
+	slog.SetDefault(log)
+	application, err := newApplication(settings, log)
+	stopOnFailure(err)
+	output := cli.Output{Stdout: os.Stdout, Stderr: os.Stderr, Log: log}
+	os.Exit(cli.NewController(application, output, version).Run(context.Background(), os.Args[1:]))
+}
+
+func stopOnFailure(err error) {
 	if err != nil {
-		return err
+		fmt.Fprintf(os.Stderr, "quiet: %v\n", err)
+		os.Exit(exitFailure)
 	}
-	defer flushTracing(shutdownTracing, log)
+}
+
+func newApplication(settings config.Config, log *slog.Logger) (*runtime.RuntimeService, error) {
+	provider, shutdownTracing, err := tracing.NewProvider(context.Background(), settings.Telemetry.OTLPEndpoint, settings.Telemetry.TraceRatio, version)
+	if err != nil {
+		return nil, err
+	}
+	pool, poolErr := postgres.NewPool(settings.Stores.DatabaseURL, tracing.NewPgxTracer(provider))
+	connection, connectionErr := clickhouse.NewConn(settings.Stores.ClickHouseURL)
 	registry := metrics.NewRegistry()
-	p := &process{
-		cfg: cfg, log: log, provider: provider, tracer: provider.Tracer(tracerName), registry: registry,
-		http: metrics.NewHTTPRecorder(registry), ids: identifier.New(), tasks: map[string]lifecycle.Task{},
+	built := &components{
+		settings: settings, log: log, provider: provider, registry: registry, requests: metrics.NewHTTPRecorder(registry),
+		stores: stores{pool: pool, postgres: postgres.NewConnection(pool), connection: connection, clickhouse: clickhouse.NewConnection(connection)},
 	}
-	defer p.close()
-	if err := p.build(ctx); err != nil {
-		return err
+	built.ids = identifier.NewGenerator(built.clock, rand.Reader)
+	collector, collectorErr := built.collectorRole()
+	enricher, enricherErr := built.enricherRole()
+	if err := errors.Join(poolErr, connectionErr, collectorErr, enricherErr); err != nil {
+		return nil, err
 	}
-	return lifecycle.Run(ctx, p.tasks)
+	plan := runtime.Plan{
+		Always: runtime.Role{Resources: []runtime.Resource{tracing.NewFlusher(shutdownTracing, log)}, Tasks: map[string]runtime.Task{"metrics": built.serve(settings.Endpoints.MetricsAddr, metrics.Handler(built.registry))}},
+		Roles:  map[string]runtime.Role{"collector": collector, "enricher": enricher, "api": built.apiRole()},
+	}
+	return runtime.NewRuntimeService(plan, built.migrations(), built.clock, log), nil
 }
 
-func flushTracing(shutdown func(context.Context) error, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(context.Background(), tracingFlushTimeout)
-	defer cancel()
-	if err := shutdown(ctx); err != nil {
-		log.Warn("flush traces", slog.String("error", err.Error()))
+func (c *components) migrations() runtime.Migrations {
+	return runtime.Migrations{
+		Resources:  []runtime.Resource{c.stores.postgres, c.stores.clickhouse},
+		Postgres:   postgres.NewMigrator(c.stores.pool),
+		ClickHouse: clickhouse.NewMigrator(c.stores.connection),
+		Topic:      kafka.NewTopicCreator(c.settings.Kafka.Brokers, c.settings.Kafka.Topic, c.settings.Kafka.Partitions),
 	}
 }
 
-func (p *process) close() {
-	for index := len(p.closers) - 1; index >= 0; index-- {
-		p.closers[index]()
-	}
+func (c *components) collectorRole() (runtime.Role, error) {
+	publisher, err := kafka.NewEventPublisher(c.settings.Kafka.Brokers, c.settings.Kafka.Topic, c.ids, c.provider.Tracer(tracerName))
+	geography := geoip.NewDatabase(c.settings.Enrichment.GeoIPPath)
+	directory := sitedirectory.NewDirectory(postgres.NewSiteRepository(c.stores.pool))
+	visitors := visitor.NewVisitorService(postgres.NewSaltRepository(c.stores.pool, rand.Reader))
+	ingestor := ingest.NewIngestService(directory, client.NewClientService(geography, useragent.Parser{}), visitors, publisher, c.clock)
+	limiter := ratelimit.NewLimiter(ratelimit.CollectorRule(), c.clock.Now)
+	router := collect.NewRouter(metrics.NewIngestCounter(ingestor, c.registry), collect.RouterMiddleware{
+		Routed: c.observe("collector"),
+		Outer:  c.outerMiddleware(),
+		Event:  []middleware.Middleware{middleware.BodyLimit(eventBodyLimit), middleware.RateLimit(limiter, clientAddressKey)},
+	})
+	return runtime.Role{
+		Resources: []runtime.Resource{c.stores.postgres, geography, publisher, directory},
+		Tasks:     map[string]runtime.Task{"collector": c.serve(c.settings.Endpoints.CollectorAddr, router)},
+		Jobs: []runtime.Job{
+			{Name: "refresh sites", Interval: directoryRefresh, Run: directory.Refresh},
+			{Name: "forget salts", Interval: saltForgetInterval, Run: func(ctx context.Context) error { return visitors.Forget(ctx, c.clock.Now()) }},
+		},
+	}, err
 }
 
-func (p *process) build(ctx context.Context) error {
-	p.serveHTTP("metrics", p.cfg.MetricsAddr, metrics.Handler(p.registry))
-	if err := p.openStores(ctx); err != nil {
-		return err
-	}
-	if p.cfg.Roles.Collector {
-		if err := p.collectorTask(ctx); err != nil {
-			return err
-		}
-	}
-	if p.cfg.Roles.Enricher {
-		p.enricherTask()
-	}
-	if p.cfg.Roles.API {
-		p.apiTask()
-	}
-	return nil
-}
-
-func (p *process) openStores(ctx context.Context) error {
-	roles := p.cfg.Roles
-	var failures []error
-	if roles.Collector || roles.API {
-		failures = append(failures, p.openPostgres(ctx))
-	}
-	if roles.Enricher || roles.API {
-		failures = append(failures, p.openClickHouse(ctx))
-	}
-	if roles.Collector {
-		failures = append(failures, p.openCollectorStores())
-	}
-	if roles.Enricher {
-		failures = append(failures, p.openConsumer())
-	}
-	return errors.Join(failures...)
-}
-
-func (p *process) keep(err error, closer func()) error {
-	if err == nil {
-		p.closers = append(p.closers, closer)
-	}
-	return err
-}
-
-func (p *process) openPostgres(ctx context.Context) error {
-	pool, err := postgres.Connect(ctx, p.cfg.DatabaseURL, tracing.NewPgxTracer(p.provider))
-	p.pool = pool
-	return p.keep(err, func() { pool.Close() })
-}
-
-func (p *process) openClickHouse(ctx context.Context) error {
-	connection, err := clickhouse.Open(ctx, p.cfg.ClickHouseURL)
-	p.connection = connection
-	return p.keep(err, func() { connection.Close() })
-}
-
-func (p *process) openCollectorStores() error {
-	geo, geoErr := geoip.Open(p.cfg.GeoIPPath)
-	publisher, err := kafka.NewEventPublisher(p.cfg.KafkaBrokers, p.cfg.KafkaTopic, p.ids, p.tracer)
-	p.geo, p.publisher = geo, publisher
-	return errors.Join(geoErr, p.keep(err, func() { publisher.Close() }))
-}
-
-func (p *process) openConsumer() error {
-	p.sessions = sessionstore.New()
+func (c *components) enricherRole() (runtime.Role, error) {
+	sessions := sessionstore.NewStore()
 	consumer, err := kafka.NewEventConsumer(kafka.ConsumerConfig{
-		Brokers: p.cfg.KafkaBrokers, Topic: p.cfg.KafkaTopic, Group: p.cfg.KafkaGroup,
-		BatchSize: p.cfg.EnrichBatchSize, FlushInterval: p.cfg.EnrichFlushInterval,
-		BatchTimeout: enrichBatchTimeout,
-		OnRevoked:    p.sessions.Clear,
-		OnInvalid:    func(err error) { p.log.Warn("invalid record", slog.String("error", err.Error())) },
-	}, p.tracer)
-	p.consumer = consumer
-	return p.keep(err, func() { consumer.Close() })
+		Brokers: c.settings.Kafka.Brokers, Topic: c.settings.Kafka.Topic, Group: c.settings.Kafka.Group,
+		BatchSize: c.settings.Enrichment.BatchSize, FlushInterval: c.settings.Enrichment.FlushInterval,
+		BatchTimeout: enrichBatchTimeout, Clock: c.clock,
+		OnRevoked: sessions.Clear,
+		OnInvalid: func(err error) { c.log.Warn("invalid record", slog.String("error", err.Error())) },
+	}, c.provider.Tracer(tracerName))
+	enricher := enrich.NewEnrichService(metrics.NewSessionCounter(sessions, c.registry), clickhouse.NewEventWriter(c.stores.connection, c.provider.Tracer(tracerName)), c.ids)
+	counted := metrics.NewEnrichCounter(enricher, c.registry)
+	return runtime.Role{
+		Resources: []runtime.Resource{c.stores.clickhouse, consumer},
+		Tasks:     map[string]runtime.Task{"enricher": func(ctx context.Context) error { return consumer.Run(ctx, counted) }},
+		Jobs:      []runtime.Job{{Name: "sweep sessions", Interval: sessionSweepInterval, Run: func(context.Context) error { enricher.Sweep(c.clock.Now()); return nil }}},
+	}, err
 }
 
-func (p *process) serveHTTP(name, addr string, handler http.Handler) {
-	p.tasks[name] = httpserver.Task(httpserver.New(addr, handler, p.log), p.cfg.ShutdownTimeout)
-}
-
-func (p *process) observed(server string) []middleware.Routed {
-	recorder, tracer := p.http, tracing.NewHTTPTracer(p.provider)
-	return []middleware.Routed{
-		func(route func(*http.Request) string) middleware.Middleware {
-			return middleware.RequestLog(server, p.log, route)
-		},
-		func(route func(*http.Request) string) middleware.Middleware {
-			return middleware.Observe(server, recorder, tracer, route)
-		},
-	}
-}
-
-func (p *process) outer() []middleware.Middleware {
-	return []middleware.Middleware{middleware.Recover(p.log), middleware.ClientIP(p.cfg.TrustedProxies)}
-}
-
-func (p *process) collectorTask(ctx context.Context) error {
-	directory := sitedirectory.New(postgres.NewSiteRepository(p.pool))
-	if err := directory.Refresh(ctx); err != nil {
-		return err
-	}
-	visitors := visitor.NewVisitorService(postgres.NewSaltRepository(p.pool, rand.Reader))
-	ingestor := ingest.NewIngestService(directory, client.NewClientService(p.geo, useragent.Parser{}), visitors, p.publisher, p.clock)
-	limiter := ratelimit.New(ratelimit.Collector, p.clock.Now)
-	router := collect.NewRouter(metrics.NewIngestCounter(ingestor, p.registry), collect.RouterMiddleware{
-		Routed: p.observed("collector"),
-		Outer:  p.outer(),
-		Event:  []middleware.Middleware{middleware.BodyLimit(eventBodyLimit), middleware.RateLimit(limiter, clientAddrKey)},
-	})
-	p.serveHTTP("collector", p.cfg.CollectorAddr, router)
-	p.tasks["site-directory"] = p.every(directoryRefresh, func(ctx context.Context) error { return directory.Refresh(ctx) }, "refresh sites")
-	p.tasks["salt-forget"] = p.every(saltForgetInterval, func(ctx context.Context) error { return visitors.Forget(ctx, p.clock.Now()) }, "forget salts")
-	return nil
-}
-
-func clientAddrKey(r *http.Request) string {
-	return middleware.ClientAddr(r.Context()).String()
-}
-
-func (p *process) every(interval time.Duration, job func(context.Context) error, name string) lifecycle.Task {
-	return func(ctx context.Context) error {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			if err := job(ctx); err != nil && ctx.Err() == nil {
-				p.log.Error(name, slog.String("error", err.Error()))
-			}
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
-			}
-		}
-	}
-}
-
-func (p *process) enricherTask() {
-	enricher := enrich.NewEnrichService(metrics.NewSessionCounter(p.sessions, p.registry), clickhouse.NewEventWriter(p.connection, p.tracer), p.ids)
-	counted := metrics.NewEnrichCounter(enricher, p.registry)
-	p.tasks["enricher"] = func(ctx context.Context) error { return p.consumer.Run(ctx, counted) }
-	p.tasks["session-sweep"] = p.every(sessionSweepInterval, func(context.Context) error {
-		enricher.Sweep(p.clock.Now())
-		return nil
-	}, "sweep sessions")
-}
-
-func (p *process) apiTask() {
-	teams := postgres.NewTeamRepository(p.pool)
-	tokens := secret.New()
-	sites := site.NewSiteService(postgres.NewSiteRepository(p.pool), teams, clickhouse.NewEventEraser(p.connection))
-	keys := apikey.NewAPIKeyService(postgres.NewAPIKeyRepository(p.pool), teams, tokens, p.clock)
-	reports := report.NewReportService(sites, clickhouse.NewStatsReader(p.connection, p.tracer), p.clock)
+func (c *components) apiRole() runtime.Role {
+	teams := postgres.NewTeamRepository(c.stores.pool)
+	tokens := secret.NewGenerator(rand.Reader)
+	tracer := c.provider.Tracer(tracerName)
+	sites := site.NewSiteService(postgres.NewSiteRepository(c.stores.pool), teams, clickhouse.NewEventEraser(c.stores.connection))
+	keys := apikey.NewAPIKeyService(postgres.NewAPIKeyRepository(c.stores.pool), teams, tokens, c.clock)
+	reports := report.NewReportService(sites, clickhouse.NewStatsReader(c.stores.connection, tracer), c.clock)
 	teamService := team.NewTeamService(teams, teams)
-	invitations := invitation.NewInvitationService(postgres.NewInvitationRepository(p.pool), teams, tokens, p.mailer(), p.clock)
-	dependencies := p.accountDeps(tokens)
-	dependencies.Invitations, dependencies.Inviter = invitations, invitations
-	dependencies.Sites, dependencies.Teams, dependencies.TeamManager = sites, teamService, teamService
-	dependencies.Reports, dependencies.KeyManager = reports, keys
-	dependencies.Pingers = []dashboard.Pinger{p.pool, p.connection}
-	dependencies.Stats = statsapi.NewRouter(keys, reports, statsapi.RouterMiddleware{Limiter: ratelimit.New(ratelimit.StatsKey, p.clock.Now)})
-	dependencies.StatsRoutes = statsapi.Routes
-	options := dashboard.Options{SecureCookies: p.cfg.SecureCookies(), BaseURL: p.cfg.BaseURL.String(), CollectorURL: p.cfg.CollectorURL.String()}
-	p.serveHTTP("api", p.cfg.APIAddr, dashboard.New(dependencies, options, dashboard.RouterMiddleware{Routed: p.observed("api"), Outer: p.outer()}))
-}
-
-func (p *process) accountDeps(tokens *secret.Generator) dashboard.Dependencies {
-	users, hasher := postgres.NewUserRepository(p.pool), passwordhash.New()
-	invitations := postgres.NewInvitationRepository(p.pool)
-	authentication := auth.NewAuthService(users, postgres.NewSessionRepository(p.pool), hasher, tokens, p.clock)
-	return dashboard.Dependencies{
-		Auth:       authentication,
-		SignIn:     authentication,
-		Registrar:  registration.NewRegistrationService(users, invitations, hasher, p.clock, p.cfg.Registration),
-		Recovery:   recovery.NewRecoveryService(users, tokens, p.mailer(), p.clock),
-		Passwords:  account.NewAccountService(users, hasher, p.clock),
-		LoginEmail: ratelimit.New(ratelimit.LoginEmail, p.clock.Now),
-		LoginIP:    ratelimit.New(ratelimit.LoginIP, p.clock.Now),
+	invitations := invitation.NewInvitationService(postgres.NewInvitationRepository(c.stores.pool), teams, tokens, c.mailer(), c.clock)
+	dependencies := c.accountDependencies(tokens)
+	dependencies.Accounts.Invitations, dependencies.Workspace.Inviter = invitations, invitations
+	dependencies.Workspace.Sites, dependencies.Workspace.Teams = sites, teamService
+	dependencies.Workspace.TeamManager, dependencies.Workspace.MemberManager = teamService, teamService
+	dependencies.Workspace.Reports, dependencies.Workspace.KeyManager = reports, keys
+	dependencies.Operations.Pingers = []dashboard.Pinger{c.stores.pool, c.stores.connection}
+	dependencies.Operations.Stats = statsapi.NewRouter(keys, reports, statsapi.RouterMiddleware{Limiter: ratelimit.NewLimiter(ratelimit.StatsKeyRule(), c.clock.Now)})
+	dependencies.Operations.StatsRoutes = statsapi.Routes
+	options := dashboard.Options{SecureCookies: c.settings.SecureCookies(), BaseURL: c.settings.Endpoints.BaseURL.String(), CollectorURL: c.settings.Endpoints.CollectorURL.String()}
+	router := dashboard.NewRouter(dependencies, options, dashboard.RouterMiddleware{Routed: c.observe("api"), Outer: c.outerMiddleware()})
+	return runtime.Role{
+		Resources: []runtime.Resource{c.stores.postgres, c.stores.clickhouse},
+		Tasks:     map[string]runtime.Task{"api": c.serve(c.settings.Endpoints.APIAddr, router)},
 	}
 }
 
-func (p *process) mailer() *smtpmail.Mailer {
-	return smtpmail.New(smtpmail.Settings{
-		Host: p.cfg.SMTP.Host, Port: p.cfg.SMTP.Port, Username: p.cfg.SMTP.Username, Password: p.cfg.SMTP.Password,
-		From: p.cfg.SMTP.From, BaseURL: p.cfg.BaseURL.String(),
-	})
+func (c *components) accountDependencies(tokens *secret.Generator) dashboard.Dependencies {
+	users, hasher := postgres.NewUserRepository(c.stores.pool), passwordhash.NewHasher(rand.Reader)
+	invitations := postgres.NewInvitationRepository(c.stores.pool)
+	authentication := auth.NewAuthService(users, postgres.NewSessionRepository(c.stores.pool), hasher, tokens, c.clock)
+	return dashboard.Dependencies{Accounts: dashboard.Accounts{
+		Authenticator: authentication,
+		SignIn:        authentication,
+		Registrar:     registration.NewRegistrationService(users, invitations, hasher, c.clock, c.settings.Access.Registration),
+		Recovery:      recovery.NewRecoveryService(users, tokens, c.mailer(), c.clock),
+		Passwords:     account.NewAccountService(users, hasher, c.clock),
+		LoginEmail:    ratelimit.NewLimiter(ratelimit.LoginEmailRule(), c.clock.Now),
+		LoginIP:       ratelimit.NewLimiter(ratelimit.LoginIPRule(), c.clock.Now),
+	}}
+}
+
+func (c *components) mailer() *smtpmail.Mailer {
+	return smtpmail.NewMailer(smtpmail.Settings{
+		Host: c.settings.Access.SMTP.Host, Port: c.settings.Access.SMTP.Port, Username: c.settings.Access.SMTP.Username, Password: c.settings.Access.SMTP.Password,
+		From: c.settings.Access.SMTP.From, BaseURL: c.settings.Endpoints.BaseURL.String(),
+	}, c.clock)
+}
+
+func (c *components) serve(address string, handler http.Handler) runtime.Task {
+	return httpserver.NewTask(httpserver.NewServer(address, handler, c.log), c.settings.Telemetry.ShutdownTimeout)
+}
+
+func (c *components) observe(server string) []middleware.Routed {
+	observation := middleware.Observation{Server: server, Log: c.log, Recorder: c.requests, Tracer: tracing.NewHTTPTracer(c.provider), Clock: c.clock}
+	return []middleware.Routed{observation.LogRequests, observation.RecordRequests}
+}
+
+func (c *components) outerMiddleware() []middleware.Middleware {
+	return []middleware.Middleware{middleware.Recover(c.log), middleware.ClientIP(c.settings.Access.TrustedProxies)}
+}
+
+func clientAddressKey(request *http.Request) string {
+	return middleware.ClientAddr(request.Context()).String()
 }

@@ -2,6 +2,7 @@ package geoip
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io/fs"
@@ -54,8 +55,8 @@ func writeGzip(t *testing.T, name, content string) string {
 
 func open(t *testing.T, path string) *Database {
 	t.Helper()
-	database, err := Open(path)
-	if err != nil {
+	database := NewDatabase(path)
+	if err := database.Open(context.Background()); err != nil {
 		t.Fatalf("Open = %v", err)
 	}
 	return database
@@ -96,8 +97,8 @@ func TestOpen_Gzip(t *testing.T) {
 
 func TestOpen_Malformed_ReturnsErr(t *testing.T) {
 	cases := []struct {
-		name    string
-		content string
+		name        string
+		content     string
 		wantMessage string
 	}{
 		{name: "bad address", content: "1.0.0.0,1.0.0.255,AU\nx,8.8.8.255,US\n", wantMessage: "geoip line 2: malformed geoip database"},
@@ -110,7 +111,7 @@ func TestOpen_Malformed_ReturnsErr(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			database, err := Open(writeFile(t, "dbip.csv", testCase.content))
+			database, err := loadDatabase(writeFile(t, "dbip.csv", testCase.content))
 
 			if database != nil || !errors.Is(err, ErrMalformed) || err.Error() != testCase.wantMessage {
 				t.Errorf("Open = %v, %v; want %q", database, err, testCase.wantMessage)
@@ -120,7 +121,7 @@ func TestOpen_Malformed_ReturnsErr(t *testing.T) {
 }
 
 func TestOpen_GzipCorrupt_ReturnsErr(t *testing.T) {
-	database, err := Open(writeFile(t, "dbip.csv.gz", "not gzip"))
+	database, err := loadDatabase(writeFile(t, "dbip.csv.gz", "not gzip"))
 
 	if database != nil || err == nil || !strings.HasPrefix(err.Error(), "open geoip: ") {
 		t.Errorf("Open = %v, %v; want an open geoip error", database, err)
@@ -128,10 +129,12 @@ func TestOpen_GzipCorrupt_ReturnsErr(t *testing.T) {
 }
 
 func TestOpen_MissingFile_ReturnsErr(t *testing.T) {
-	database, err := Open(filepath.Join(t.TempDir(), "missing.csv"))
+	database := NewDatabase(filepath.Join(t.TempDir(), "missing.csv"))
 
-	if database != nil || !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "open geoip: ") {
-		t.Errorf("Open = %v, %v; want open geoip wrapping fs.ErrNotExist", database, err)
+	err := database.Open(context.Background())
+
+	if !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "open geoip: ") || database.Close() != nil {
+		t.Errorf("Open = %v; want open geoip wrapping fs.ErrNotExist", err)
 	}
 }
 
@@ -143,8 +146,8 @@ func BenchmarkCountry_IPv4(b *testing.B) {
 	}
 	var address [4]byte
 	binary.BigEndian.PutUint32(address[:], 250000*256+7)
-	ip := netip.AddrFrom4(address)
+	clientAddress := netip.AddrFrom4(address)
 	for b.Loop() {
-		database.Country(ip)
+		database.Country(clientAddress)
 	}
 }

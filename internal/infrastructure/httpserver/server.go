@@ -16,7 +16,7 @@ const (
 	maximumHeaderBytes = 16 << 10
 )
 
-func New(addr string, handler http.Handler, log *slog.Logger) *http.Server {
+func NewServer(addr string, handler http.Handler, log *slog.Logger) *http.Server {
 	return &http.Server{
 		Addr:              addr,
 		Handler:           handler,
@@ -29,7 +29,7 @@ func New(addr string, handler http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-func Task(server *http.Server, shutdown time.Duration) func(ctx context.Context) error {
+func NewTask(server *http.Server, shutdown time.Duration) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		served := make(chan error, 1)
 		go func() { served <- server.ListenAndServe() }()

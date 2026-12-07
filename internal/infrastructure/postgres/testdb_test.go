@@ -67,18 +67,21 @@ func databaseURLFor(t *testing.T, name string, user *url.Userinfo) string {
 
 func connectTest(t *testing.T, databaseURL string) *pgxpool.Pool {
 	t.Helper()
-	pool, err := Connect(context.Background(), databaseURL, nil)
+	pool, err := NewPool(databaseURL, nil)
 	if err != nil {
-		t.Fatalf("Connect = %v", err)
+		t.Fatalf("NewPool = %v", err)
 	}
 	t.Cleanup(pool.Close)
+	if err := NewConnection(pool).Open(context.Background()); err != nil {
+		t.Fatalf("Open = %v", err)
+	}
 	return pool
 }
 
 func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	pool := connectTest(t, newTestDatabase(t))
-	if _, err := Migrate(context.Background(), pool); err != nil {
+	if _, err := NewMigrator(pool).Migrate(context.Background()); err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
 	return pool

@@ -44,7 +44,7 @@ func TestEnrichCounter_Failure_NoAdd(t *testing.T) {
 
 	err := counter.Enrich(context.Background(), make([]event.Event, 3))
 
-	if err != failure || testutil.ToFloat64(counter.enriched) != 0 {
+	if !errors.Is(err, failure) || testutil.ToFloat64(counter.enriched) != 0 {
 		t.Errorf("Enrich = %v, enriched %v; want x and 0", err, testutil.ToFloat64(counter.enriched))
 	}
 }

@@ -20,13 +20,21 @@ type SiteLister interface {
 
 type Directory struct {
 	lister SiteLister
-	mutex     sync.RWMutex
+	mutex  sync.RWMutex
 	sites  map[site.Domain]site.Site
 	ready  bool
 }
 
-func New(lister SiteLister) *Directory {
+func NewDirectory(lister SiteLister) *Directory {
 	return &Directory{lister: lister}
+}
+
+func (d *Directory) Open(ctx context.Context) error {
+	return d.Refresh(ctx)
+}
+
+func (d *Directory) Close() error {
+	return nil
 }
 
 func (d *Directory) Refresh(ctx context.Context) error {
@@ -56,17 +64,4 @@ func (d *Directory) Find(_ context.Context, domain site.Domain) (site.Site, erro
 		return site.Site{}, site.ErrSiteNotFound
 	}
 	return found, nil
-}
-
-func (d *Directory) Run(ctx context.Context, tick <-chan time.Time, onError func(error)) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick:
-			if err := d.Refresh(ctx); err != nil {
-				onError(err)
-			}
-		}
-	}
 }

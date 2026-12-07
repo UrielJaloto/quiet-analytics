@@ -14,8 +14,8 @@ var polylinePattern = regexp.MustCompile(`<polyline points="([^"]*)"`)
 func pointsOf(visitors ...int64) []report.Point {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	points := make([]report.Point, len(visitors))
-	for item, v := range visitors {
-		points[item] = report.Point{Start: start.Add(time.Duration(item) * time.Hour), Visitors: v}
+	for index, count := range visitors {
+		points[index] = report.Point{Start: start.Add(time.Duration(index) * time.Hour), Visitors: count}
 	}
 	return points
 }

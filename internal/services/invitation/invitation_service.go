@@ -31,7 +31,7 @@ type InvitationMailer interface {
 }
 
 type TokenGenerator interface {
-	New() token.Token
+	NewToken() token.Token
 }
 
 type Clock interface {
@@ -93,7 +93,7 @@ func (s *InvitationService) Invite(ctx context.Context, in InviteRequest) (Invit
 	if err != nil {
 		return InviteResult{}, err
 	}
-	secret := s.tokens.New()
+	secret := s.tokens.NewToken()
 	draft, err := actor.Invite(invitee, secret, s.clock.Now())
 	if err != nil {
 		return InviteResult{}, err
